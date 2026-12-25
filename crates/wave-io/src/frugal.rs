@@ -165,6 +165,25 @@ impl DeviceDriver for FrugalDriver {
         Ok(())
     }
 
+    fn identify(&mut self, channel: usize, colour: Rgb) -> Result<(), String> {
+        let kept: Vec<usize> = self.descriptor.channels.iter().map(|c| c.leds).collect();
+        if let Some(c) = self.descriptor.channels.get_mut(channel) {
+            c.leds = c.leds.max(c.max_leds);
+        }
+        let mut colors = Vec::new();
+        for (i, c) in self.descriptor.channels.iter().enumerate() {
+            let c_colour = if i == channel { colour } else { Rgb::BLACK };
+            colors.extend(std::iter::repeat(c_colour).take(c.leds));
+        }
+        let result = self.write_frame(&colors);
+        for (c, leds) in self.descriptor.channels.iter_mut().zip(kept) {
+            c.leds = leds;
+        }
+        // The next frame is written even if it matches the one before this.
+        self.last.clear();
+        result
+    }
+
     fn shutdown(&mut self) {
         let dark: Vec<ZoneWrite> = self.zones.iter().map(|&z| ZoneWrite::off(z)).collect();
         let _ = self.write(&dark);

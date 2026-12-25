@@ -4851,7 +4851,7 @@ impl WaveApp {
     }
 
     /// Under a device: each of its ports, what is on it and buttons to add more.
-    fn port_rows(&self, device: &str, cx: &Context<Self>) -> Vec<AnyElement> {
+    fn port_rows(&self, device: &str, can_flash: bool, cx: &Context<Self>) -> Vec<AnyElement> {
         const KINDS: [(&str, usize, PlacementShape); 4] = [
             ("Fan", 16, PlacementShape::Ring),
             ("Custom strip", 30, PlacementShape::Line),
@@ -4862,8 +4862,10 @@ impl WaveApp {
         let chip = port_chip;
         self.layout_channels
             .iter()
-            .filter(|c| c.device_key == device && c.max_leds > 0)
-            .map(|port| {
+            .filter(|c| c.device_key == device)
+            .enumerate()
+            .filter(|(_, c)| c.max_leds > 0)
+            .map(|(channel, port)| {
                 let key = port.config_key.clone();
                 let max = port.max_leds;
                 let added = self.layout_cfg.port_devices(&key);
@@ -4946,6 +4948,17 @@ impl WaveApp {
                                     .truncate()
                                     .child(port.channel_name.clone()),
                             )
+                            .when(can_flash, |row| {
+                                let device = port.device_key.clone();
+                                row.child(chip(format!("flash-{key}")).child("Flash").on_click(
+                                    cx.listener(move |this, _: &gpui::ClickEvent, _w, _cx| {
+                                        this.runtime.send(Command::FlashChannel {
+                                            key: device.clone(),
+                                            channel,
+                                        });
+                                    }),
+                                ))
+                            })
                             .children(adds),
                     )
                     .children(devices)
@@ -4960,10 +4973,10 @@ impl WaveApp {
             .iter()
             .enumerate()
             .map(|(index, d)| {
-                let ports = self.port_rows(&d.key, cx);
                 let manual = d.key.starts_with("added:");
                 let off = self.state.is_off(&d.key);
                 let failed = d.failed.is_some();
+                let ports = self.port_rows(&d.key, !failed && !off && !manual, cx);
                 let key = d.key.clone();
                 let flash_key = d.key.clone();
                 let name = match &d.failed {

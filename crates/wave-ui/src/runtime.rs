@@ -176,6 +176,7 @@ pub enum Command {
     ScanConflicts,
     SetDeviceEnabled { key: String, on: bool },
     FlashDevice(String),
+    FlashChannel { key: String, channel: usize },
     /// Light only these LEDs, for Guided setup: the first `green` of them
     /// green so the user knows where to start, the rest white.
     Highlight(Option<Lit>),
@@ -587,6 +588,11 @@ fn runtime_main(
                 Command::FlashDevice(key) => {
                     if let Some(m) = &manager {
                         m.flash(&key);
+                    }
+                }
+                Command::FlashChannel { key, channel } => {
+                    if let Some(m) = &manager {
+                        m.flash_channel(&key, channel);
                     }
                 }
                 Command::Highlight(lit) => {

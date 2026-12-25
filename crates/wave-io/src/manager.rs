@@ -70,7 +70,14 @@ impl DeviceManager {
     /// Blinks one device white for a few seconds so it can be located.
     pub fn flash(&self, key: &str) {
         if let Some(d) = self.devices.iter().find(|d| d.key == key) {
-            d.control.flash(FLASH_STEP * 8);
+            d.control.flash(None, FLASH_STEP * 8);
+        }
+    }
+
+    /// Blinks one channel of a device, so the user can see what is on it.
+    pub fn flash_channel(&self, key: &str, channel: usize) {
+        if let Some(d) = self.devices.iter().find(|d| d.key == key) {
+            d.control.flash(Some(channel), FLASH_STEP * 8);
         }
     }
 
@@ -254,8 +261,8 @@ const FLASH_STEP: Duration = Duration::from_millis(400);
 #[derive(Default)]
 struct Control {
     disabled: AtomicBool,
-    /// Start and length of the current flash.
-    flash: Mutex<Option<(Instant, Duration)>>,
+    /// Start, length and channel (`None` is all) of the current flash.
+    flash: Mutex<Option<(Instant, Duration, Option<usize>)>>,
 }
 
 impl Control {
@@ -263,20 +270,17 @@ impl Control {
         self.disabled.store(!on, Ordering::Relaxed);
     }
 
-    fn flash(&self, length: Duration) {
-        *self.flash.lock().unwrap() = Some((Instant::now(), length));
+    fn flash(&self, channel: Option<usize>, length: Duration) {
+        *self.flash.lock().unwrap() = Some((Instant::now(), length, channel));
     }
 
-    /// The colour of the current blink, if a flash is running.
-    fn flash_color(&self) -> Option<Rgb> {
-        let (start, length) = (*self.flash.lock().unwrap())?;
+    /// The channel and colour of the current blink, if a flash is running.
+    fn blink(&self) -> Option<(Option<usize>, Rgb)> {
+        let (start, length, channel) = (*self.flash.lock().unwrap())?;
         let at = start.elapsed();
         (at < length).then(|| {
-            if (at.as_millis() / FLASH_STEP.as_millis()) % 2 == 0 {
-                Rgb::WHITE
-            } else {
-                Rgb::BLACK
-            }
+            let on = (at.as_millis() / FLASH_STEP.as_millis()) % 2 == 0;
+            (channel, if on { Rgb::WHITE } else { Rgb::BLACK })
         })
     }
 }
@@ -349,7 +353,7 @@ fn writer_loop(
     // The newest frame from the engine, and the colour currently held over
     // it (sleep, switched off, or flashing).
     let mut last_frame: Vec<Rgb> = Vec::new();
-    let mut held: Option<Rgb> = None;
+    let mut held: Option<(Option<usize>, Rgb)> = None;
     let mut was_paused = false;
     // Set after a reopen that follows a pause: nothing new may arrive.
     let mut restore = false;
@@ -395,7 +399,7 @@ fn writer_loop(
         }
         last_wake = SystemTime::now();
 
-        let flash = control.flash_color();
+        let flash = control.blink();
         let wait = if flash.is_some() {
             Duration::from_millis(50)
         } else {
@@ -422,13 +426,15 @@ fn writer_loop(
         let dark = recovery.suspended.load(Ordering::Relaxed)
             || control.disabled.load(Ordering::Relaxed);
         let hold = if dark {
-            Some(Rgb::BLACK)
+            Some((None, Rgb::BLACK))
         } else {
-            control.flash_color()
+            control.blink()
         };
         let leds = total_leds(active.descriptor());
         let colors = match hold {
-            Some(c) if held != Some(c) => vec![c; leds],
+            // One channel is written by `identify`, not as a frame.
+            Some((Some(_), _)) if held != hold => Vec::new(),
+            Some((_, c)) if held != hold => vec![c; leds],
             Some(_) => continue,
             // Just released: put back what the engine last sent.
             None if held.is_some() && last_frame.len() != leds => vec![Rgb::BLACK; leds],
@@ -440,7 +446,11 @@ fn writer_loop(
         restore = false;
 
         let t0 = Instant::now();
-        if let Err(e) = active.write_frame(&colors) {
+        let written = match hold {
+            Some((Some(channel), colour)) => active.identify(channel, colour),
+            _ => active.write_frame(&colors),
+        };
+        if let Err(e) = written {
             errors += 1;
             counters.errors.store(errors, Ordering::Relaxed);
             if errors <= ERRORS_BEFORE_REOPEN {
@@ -779,7 +789,7 @@ mod tests {
         let (latest, seen, thread) = recording_writer(control.clone());
         latest.publish(vec![RED; 2]);
         pause(100);
-        control.flash(Duration::from_millis(900));
+        control.flash(None, Duration::from_millis(900));
         pause(1400);
         latest.close();
         thread.join().unwrap();
@@ -788,6 +798,22 @@ mod tests {
         assert_eq!(seen.first(), Some(&RED));
         assert_eq!(seen[1], Rgb::WHITE);
         assert_eq!(seen[2], Rgb::BLACK);
+        assert_eq!(seen.last(), Some(&RED));
+    }
+
+    #[test]
+    fn flashing_a_channel_blinks_then_restores_the_last_frame() {
+        let control = Arc::new(Control::default());
+        let (latest, seen, thread) = recording_writer(control.clone());
+        latest.publish(vec![RED; 2]);
+        pause(100);
+        control.flash(Some(0), Duration::from_millis(900));
+        pause(1400);
+        latest.close();
+        thread.join().unwrap();
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[..3], [RED, Rgb::WHITE, Rgb::BLACK]);
         assert_eq!(seen.last(), Some(&RED));
     }
 

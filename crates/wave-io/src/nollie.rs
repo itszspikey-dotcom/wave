@@ -92,10 +92,19 @@ fn frame_reports(lengths: &[usize], colors: &[Rgb]) -> Vec<[u8; REPORT]> {
     reports
 }
 
+/// Every LED of the controller dark except those of one channel.
+fn one_channel(channel: usize, colour: Rgb) -> Vec<Rgb> {
+    (0..CHANNELS * MAX_LEDS)
+        .map(|i| if i / MAX_LEDS == channel { colour } else { Rgb::BLACK })
+        .collect()
+}
+
 pub struct NollieDriver {
     descriptor: DeviceDescriptor,
     handle: HidHandle,
     last: Vec<Rgb>,
+    /// LEDs past a channel's length may still be lit from `identify`.
+    identified: bool,
 }
 
 impl NollieDriver {
@@ -107,6 +116,7 @@ impl NollieDriver {
             descriptor: d.descriptor.clone(),
             handle: HidHandle::open(info)?,
             last: Vec::new(),
+            identified: false,
         })
     }
 
@@ -133,10 +143,20 @@ impl DeviceDriver for NollieDriver {
         if colors == self.last.as_slice() {
             return Ok(());
         }
+        if self.identified {
+            self.send(&[MAX_LEDS; CHANNELS], &[Rgb::BLACK; CHANNELS * MAX_LEDS])?;
+            self.identified = false;
+        }
         let lengths: Vec<usize> = self.descriptor.channels.iter().map(|c| c.leds).collect();
         self.send(&lengths, colors)?;
         self.last = colors.to_vec();
         Ok(())
+    }
+
+    fn identify(&mut self, channel: usize, colour: Rgb) -> Result<(), String> {
+        self.identified = true;
+        self.last.clear();
+        self.send(&[MAX_LEDS; CHANNELS], &one_channel(channel, colour))
     }
 
     fn shutdown(&mut self) {
@@ -207,6 +227,14 @@ mod tests {
         let reports = frame_reports(&[MAX_LEDS; CHANNELS], &all);
         assert_eq!(reports.len(), CHANNELS * 6 + 1);
         assert_eq!(reports[47][1], 47);
+    }
+
+    #[test]
+    fn identifying_a_channel_lights_all_of_it_and_nothing_else() {
+        let colors = one_channel(1, Rgb::WHITE);
+        assert_eq!(colors.len(), CHANNELS * MAX_LEDS);
+        assert!(colors[126..252].iter().all(|&c| c == Rgb::WHITE));
+        assert_eq!(colors.iter().filter(|&&c| c == Rgb::WHITE).count(), 126);
     }
 
     #[test]

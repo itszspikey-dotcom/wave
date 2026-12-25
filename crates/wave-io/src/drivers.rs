@@ -15,6 +15,17 @@ pub trait DeviceDriver: Send {
     fn descriptor(&self) -> &DeviceDescriptor;
     fn init(&mut self) -> Result<(), String>;
     fn write_frame(&mut self, colors: &[Rgb]) -> Result<(), String>;
+    /// Lights one channel in `colour` and the rest dark, so the user can see
+    /// what is plugged into it. A port is lit over all the LEDs it can have,
+    /// as it may have nothing added to it yet.
+    fn identify(&mut self, channel: usize, colour: Rgb) -> Result<(), String> {
+        let mut colors = Vec::new();
+        for (i, c) in self.descriptor().channels.iter().enumerate() {
+            let c_colour = if i == channel { colour } else { Rgb::BLACK };
+            colors.extend(std::iter::repeat(c_colour).take(c.leds));
+        }
+        self.write_frame(&colors)
+    }
     /// Called once when the writer thread stops (clean exit, Ctrl+C, ...).
     fn shutdown(&mut self);
     /// Shortest time between two frame writes. Buses whose writes cost CPU
