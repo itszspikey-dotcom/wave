@@ -703,6 +703,11 @@ impl WaveApp {
                     self.conflicts = list;
                     changed = true;
                 }
+                Event::Adopted(keys) => {
+                    self.state.added.retain(|d| !keys.contains(&d.key()));
+                    self.state.save();
+                    changed = true;
+                }
                 Event::Error(e) => {
                     self.error = Some(e);
                     self.pending = None;
@@ -5194,7 +5199,11 @@ impl WaveApp {
                                 self.devices.iter().filter(|d| d.failed.is_none()).count(),
                                 self.total_leds()
                             )))
-                            .children(MODELS.iter().map(|&(model, _)| {
+                            .children(MODELS.iter().filter(|&&(model, _)| {
+                                // A detected one needs no adding by hand.
+                                model != "Nollie 8"
+                                    || !self.devices.iter().any(|d| d.key.starts_with("nollie:"))
+                            }).map(|&(model, _)| {
                                 port_chip(format!("add-device-{model}"))
                                     .child(format!("+ {model}"))
                                     .on_click(cx.listener(

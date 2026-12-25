@@ -5,3 +5,4 @@ pub mod drivers;
 pub mod frugal;
 pub mod hid;
 pub mod manager;
+pub mod nollie;

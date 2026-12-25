@@ -448,6 +448,29 @@ impl LayoutPresetStore {
         }
     }
 
+    /// Hands everything set up on one device's channels to another, in every
+    /// preset. What the other already has on a channel stays.
+    pub fn move_device(&mut self, from: &str, to: &str) {
+        let prefix = format!("{from}:");
+        for cfg in self.presets.values_mut() {
+            let keys: Vec<String> = cfg
+                .components
+                .keys()
+                .filter(|k| k.starts_with(&prefix))
+                .cloned()
+                .collect();
+            for key in keys {
+                let Some(list) = cfg.components.remove(&key) else {
+                    continue;
+                };
+                let target = channel_config_key(to, &key[prefix.len()..]);
+                if !is_placeholder(&list) && cfg.port_devices(&target).is_empty() {
+                    cfg.components.insert(target, list);
+                }
+            }
+        }
+    }
+
     pub fn active_config(&self) -> LayoutConfig {
         self.presets
             .get(&self.active)
@@ -702,5 +725,21 @@ mod port_tests {
         cfg.remove_port_device(&key, "added-2");
         cfg.fit_ports(&mut devices);
         assert_eq!(devices[0].channels[0].leds, 1);
+    }
+
+    #[test]
+    fn a_moved_device_keeps_its_strips() {
+        let mut cfg = LayoutConfig::default();
+        cfg.add_port_device("added:1:Channel 2", "Fan", 16, PlacementShape::Ring);
+        cfg.add_port_device("added:10:Channel 1", "Fan", 8, PlacementShape::Ring);
+        let mut store = LayoutPresetStore {
+            active: "Default".into(),
+            presets: BTreeMap::from([("Default".to_string(), cfg)]),
+        };
+        store.move_device("added:1", "nollie:a");
+        let cfg = store.active_config();
+        assert_eq!(cfg.port_devices("nollie:a:Channel 2")[0].leds, 16);
+        assert!(cfg.port_devices("added:1:Channel 2").is_empty());
+        assert_eq!(cfg.port_devices("added:10:Channel 1")[0].leds, 8);
     }
 }

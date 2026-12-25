@@ -1,6 +1,7 @@
 //! Device drivers and discovery.
 //!
-//! Motherboards, memory and graphics cards through `frugalrgb-core`.
+//! Motherboards, memory and graphics cards through `frugalrgb-core`, and the
+//! Nollie 8 LED controller over USB.
 
 use std::time::Duration;
 
@@ -32,12 +33,15 @@ pub trait DeviceDriver: Send {
 pub enum DriverKind {
     /// Driven by `frugalrgb-core`.
     Frugal,
+    /// Nollie 8 over USB HID.
+    Nollie,
 }
 
 impl DriverKind {
     pub fn label(self) -> &'static str {
         match self {
             DriverKind::Frugal => "frugal",
+            DriverKind::Nollie => "nollie",
         }
     }
 }
@@ -72,7 +76,7 @@ impl DiscoveredDevice {
 /// releases it.
 pub fn opt_in(key: &str) -> bool {
     // Lightly tested hardware support waits for the user too.
-    key.starts_with("frugal:")
+    key.starts_with("frugal:") || key.starts_with("nollie:")
 }
 
 pub fn total_leds(d: &DeviceDescriptor) -> usize {
@@ -81,11 +85,12 @@ pub fn total_leds(d: &DeviceDescriptor) -> usize {
 
 /// Devices driven over USB or a system bus. The `frugal` scan lists its own.
 pub fn discover() -> Vec<DiscoveredDevice> {
-    Vec::new()
+    crate::nollie::discover()
 }
 
 pub fn open_driver(d: &DiscoveredDevice) -> Result<Box<dyn DeviceDriver>, String> {
     match d.kind {
         DriverKind::Frugal => Ok(Box::new(crate::frugal::FrugalDriver::open(d)?)),
+        DriverKind::Nollie => Ok(Box::new(crate::nollie::NollieDriver::open(d)?)),
     }
 }

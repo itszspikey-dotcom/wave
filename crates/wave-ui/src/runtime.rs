@@ -145,6 +145,8 @@ pub enum Event {
     Stats(Stats),
     Preview(Option<PreviewFrame>),
     Conflicts(Vec<String>),
+    /// These hand-added controllers were detected for real and are now gone.
+    Adopted(Vec<String>),
     /// Lighting is paused because another RGB app is open.
     Paused(bool),
     Error(String),
@@ -374,25 +376,57 @@ struct Rig {
     descriptors: Vec<DeviceDescriptor>,
 }
 
+/// Removes from `added` one hand-added Nollie 8 for each detected one, and
+/// returns the pairs of old and new device keys.
+fn take_adopted(
+    found: &[wave_io::drivers::DiscoveredDevice],
+    added: &mut Vec<DeviceDescriptor>,
+) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for real in found
+        .iter()
+        .filter(|d| d.kind == wave_io::drivers::DriverKind::Nollie)
+    {
+        // Hand-added names are "<model> #<number>".
+        if let Some(i) = added.iter().position(|a| a.name.starts_with("Nollie 8 #")) {
+            pairs.push((added.remove(i).key, real.descriptor.key.clone()));
+        }
+    }
+    pairs
+}
+
 /// Discovers and starts the devices, and tells the UI about them.
 fn start_rig(
     store: Option<LayoutPresetStore>,
     disabled: &HashSet<String>,
     opted_in: &HashSet<String>,
-    added: &[DeviceDescriptor],
+    added: &mut Vec<DeviceDescriptor>,
     ev_tx: &Sender<Event>,
 ) -> (Rig, LayoutPresetStore) {
-    let mut found = discover();
+    let mut all = discover();
+    all.extend(wave_io::frugal::discover());
+    // Hand-added controllers that turn out to be the detected ones.
+    let adopted = take_adopted(&all, added);
     // An opt-in device that is off is only listed: nothing opens or writes it.
-    let (on, off): (Vec<_>, Vec<_>) = wave_io::frugal::discover()
-        .into_iter()
-        .partition(|d| opted_in.contains(&d.descriptor.key));
-    found.extend(on);
+    let (mut found, off): (Vec<_>, Vec<_>) = all.into_iter().partition(|d| {
+        let key = &d.descriptor.key;
+        !wave_io::drivers::opt_in(key) || opted_in.contains(key)
+    });
     let mut descriptors: Vec<DeviceDescriptor> =
         found.iter().map(|d| d.descriptor.clone()).collect();
     // Added ones come after: they have a place in the layout but no driver.
     descriptors.extend_from_slice(added);
-    let store = store.unwrap_or_else(|| load_layout_store(&descriptors));
+    let mut store = store.unwrap_or_else(|| load_layout_store(&descriptors));
+    if !adopted.is_empty() {
+        for (old, new) in &adopted {
+            store.move_device(old, new);
+        }
+        if let Err(e) = save_layout_store(&store) {
+            let _ = ev_tx.send(Event::Error(format!("layout: {e}")));
+        }
+        let keys = adopted.into_iter().map(|(old, _)| old).collect();
+        let _ = ev_tx.send(Event::Adopted(keys));
+    }
     // Ports are as long as what the user added to them.
     store.active_config().fit_ports(&mut descriptors);
     for (d, fitted) in found.iter_mut().zip(&descriptors) {
@@ -469,7 +503,7 @@ fn runtime_main(
 ) {
     // Checked before any device is touched.
     watch_other_apps(ev_tx.clone());
-    let (rig, mut store) = start_rig(None, &disabled, &opted_in, &added, &ev_tx);
+    let (rig, mut store) = start_rig(None, &disabled, &opted_in, &mut added, &ev_tx);
     let Rig {
         mut manager,
         mut descriptors,
@@ -577,7 +611,7 @@ fn runtime_main(
                     session = None;
                     // Dropping the manager releases every device handle first.
                     drop(manager.take());
-                    let (rig, new_store) = start_rig(Some(store), &disabled, &opted_in, &added, &ev_tx);
+                    let (rig, new_store) = start_rig(Some(store), &disabled, &opted_in, &mut added, &ev_tx);
                     store = new_store;
                     manager = rig.manager;
                     descriptors = rig.descriptors;
