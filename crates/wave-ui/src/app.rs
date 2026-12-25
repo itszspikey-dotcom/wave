@@ -5155,7 +5155,7 @@ impl WaveApp {
                         div()
                             .text_size(ts(12.5))
                             .text_color(text_lo())
-                            .child("Wave RGB v0.1.0"),
+                            .child(concat!("Wave RGB v", env!("CARGO_PKG_VERSION"))),
                     ),
             )
             .child(
@@ -5344,7 +5344,7 @@ impl WaveApp {
                 .gap(px(12.))
                 .text_size(ts(11.5))
                 .text_color(text_lo())
-                .child("v0.1.0")
+                .child(concat!("v", env!("CARGO_PKG_VERSION")))
                 .child(format!("{} devices", self.devices.len()))
                 .child(format!("{} LEDs", self.total_leds()))
                 .child(format!("{} effects", Self::native_rows().len() + self.studio.saved.len()))
