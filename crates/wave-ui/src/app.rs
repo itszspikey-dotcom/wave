@@ -1130,6 +1130,7 @@ impl WaveApp {
                 device.channels.push(ChannelDescriptor {
                     name: c.channel_name.clone(),
                     leds: c.leds,
+                    max_leds: 0,
                 });
             }
         }
@@ -3935,6 +3936,9 @@ impl WaveApp {
                                         .components
                                         .entry(ck_custom.clone())
                                         .or_default();
+                                    if wave_core::layout::is_placeholder(list) {
+                                        list.clear();
+                                    }
                                     let new_idx = list.len() + 1;
                                     let used: usize = list.iter().map(|c| c.leds).sum();
                                     let rem = ch_pick_leds.saturating_sub(used).max(12);
@@ -4762,12 +4766,143 @@ impl WaveApp {
         mine.into_iter().step_by(step).collect()
     }
 
+    /// Applies a change to a port's devices to every preset: what is plugged in
+    /// does not depend on the preset.
+    fn change_ports(&mut self, cx: &mut Context<Self>, change: impl Fn(&mut LayoutConfig)) {
+        change(&mut self.layout_cfg);
+        for preset in self.layout_store.presets.values_mut() {
+            change(preset);
+        }
+        self.save_active_preset(cx);
+    }
+
+    /// Under a device: each of its ports, what is on it and buttons to add more.
+    fn port_rows(&self, device: &str, cx: &Context<Self>) -> Vec<AnyElement> {
+        const KINDS: [(&str, usize, PlacementShape); 4] = [
+            ("Fan", 16, PlacementShape::Ring),
+            ("Strip", 30, PlacementShape::Line),
+            ("Ring", 12, PlacementShape::Ring),
+            ("Matrix", 64, PlacementShape::Grid),
+        ];
+        const STEPS: [(&str, isize); 4] = [("-10", -10), ("-1", -1), ("+1", 1), ("+10", 10)];
+        let chip = |id: String| {
+            div()
+                .id(SharedString::from(id))
+                .flex_none()
+                .px(px(7.))
+                .h(px(20.))
+                .flex()
+                .items_center()
+                .rounded(px(4.))
+                .border_1()
+                .border_color(divider())
+                .bg(input_bg())
+                .text_size(px(11.5))
+                .text_color(text_mid())
+                .cursor(CursorStyle::PointingHand)
+                .hover(|s| s.bg(row_hover()))
+        };
+        self.layout_channels
+            .iter()
+            .filter(|c| c.device_key == device && c.max_leds > 0)
+            .map(|port| {
+                let key = port.config_key.clone();
+                let max = port.max_leds;
+                let added = self.layout_cfg.port_devices(&key);
+                let used: usize = added.iter().map(|c| c.leds).sum();
+                let devices: Vec<AnyElement> = added
+                    .iter()
+                    .map(|c| {
+                        let steps = STEPS.iter().map(|&(label, step)| {
+                            let (key, id) = (key.clone(), c.id.clone());
+                            chip(format!("step-{key}-{id}-{label}"))
+                                .child(label)
+                                .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
+                                    this.change_ports(cx, |cfg| {
+                                        cfg.resize_port_device(&key, &id, step, max)
+                                    });
+                                }))
+                        });
+                        let (key, id) = (key.clone(), c.id.clone());
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .w(px(150.))
+                                    .text_size(px(12.))
+                                    .text_color(text_hi())
+                                    .truncate()
+                                    .child(format!("{} · {} LEDs", c.name, c.leds)),
+                            )
+                            .children(steps)
+                            .child(
+                                chip(format!("remove-{key}-{id}"))
+                                    .child("Remove")
+                                    .on_click(cx.listener(
+                                        move |this, _: &gpui::ClickEvent, _w, cx| {
+                                            this.change_ports(cx, |cfg| {
+                                                cfg.remove_port_device(&key, &id)
+                                            });
+                                        },
+                                    )),
+                            )
+                            .into_any_element()
+                    })
+                    .collect();
+                let adds = KINDS
+                    .iter()
+                    .filter(|_| used < max)
+                    .map(|&(kind, leds, shape)| {
+                        let key = key.clone();
+                        let leds = leds.min(max - used);
+                        chip(format!("add-{key}-{kind}"))
+                            .child(format!("+ {kind}"))
+                            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
+                                this.change_ports(cx, |cfg| {
+                                    cfg.add_port_device(&key, kind, leds, shape)
+                                });
+                            }))
+                    });
+                div()
+                    .w_full()
+                    .pl(px(34.))
+                    .pr(px(14.))
+                    .py(px(6.))
+                    .border_b_1()
+                    .border_color(divider_subtle())
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .w(px(150.))
+                                    .text_size(px(12.))
+                                    .text_color(text_lo())
+                                    .truncate()
+                                    .child(port.channel_name.clone()),
+                            )
+                            .children(adds),
+                    )
+                    .children(devices)
+                    .into_any_element()
+            })
+            .collect()
+    }
+
     fn devices_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let rows: Vec<AnyElement> = self
             .devices
             .iter()
             .enumerate()
             .map(|(index, d)| {
+                let ports = self.port_rows(&d.key, cx);
                 let off = self.state.is_off(&d.key);
                 let failed = d.failed.is_some();
                 let key = d.key.clone();
@@ -4783,7 +4918,7 @@ impl WaveApp {
                     "motherboard" => "Motherboard",
                     other => other,
                 };
-                div()
+                let row = div()
                     .w_full()
                     .h(px(34.))
                     .px(px(14.))
@@ -4954,7 +5089,14 @@ impl WaveApp {
                                 });
                                 cx.notify();
                             })),
-                    )
+                    );
+                div()
+                    .w_full()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .child(row)
+                    .children(ports)
                     .into_any_element()
             })
             .collect();

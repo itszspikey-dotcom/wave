@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use frugalrgb_core::{Controller, Mode, ZoneWrite};
+use frugalrgb_core::{Controller, LedWrite, Mode, ZoneWrite};
 use wave_core::{ChannelDescriptor, DeviceDescriptor, Rgb};
 
 use crate::drivers::{DeviceDriver, DiscoveredDevice, DriverKind, Transport};
@@ -20,14 +20,15 @@ static FOUND: Mutex<BTreeMap<String, Shared>> = Mutex::new(BTreeMap::new());
 /// device that has no other. A motherboard keeps its "all" zone too, first,
 /// as some have lights that no single zone reaches; the others then paint
 /// over it.
-fn zones(controller: &dyn Controller) -> Vec<(u8, String)> {
+/// Each with its name and how many LEDs it can colour one by one.
+fn zones(controller: &dyn Controller) -> Vec<(u8, String, u16)> {
     let all = controller.zones();
     let name = controller.name();
     let board = !name.contains("DRAM") && !name.contains("DDR") && !name.contains("GPU");
     let keep_all = board || all.iter().all(|z| z.is_all);
     all.iter()
         .filter(|z| keep_all || !z.is_all)
-        .map(|z| (z.id, z.name.clone()))
+        .map(|z| (z.id, z.name.clone(), if z.strip || z.is_all { 0 } else { z.leds }))
         .collect()
 }
 
@@ -49,7 +50,11 @@ fn describe(key: &str, controller: &dyn Controller) -> DiscoveredDevice {
             kind: kind.into(),
             channels: zones(controller)
                 .into_iter()
-                .map(|(_, name)| ChannelDescriptor { name, leds: 1 })
+                .map(|(_, name, max)| ChannelDescriptor {
+                    name,
+                    leds: 1,
+                    max_leds: max.into(),
+                })
                 .collect(),
         },
     }
@@ -96,7 +101,7 @@ impl FrugalDriver {
     fn new(descriptor: DeviceDescriptor, controller: Shared) -> Self {
         let zones = zones(controller.lock().unwrap_or_else(PoisonError::into_inner).as_ref())
             .into_iter()
-            .map(|(id, _)| id)
+            .map(|(id, _, _)| id)
             .collect();
         Self {
             descriptor,
@@ -133,13 +138,29 @@ impl DeviceDriver for FrugalDriver {
         if colors == self.last.as_slice() {
             return Ok(());
         }
-        let writes: Vec<ZoneWrite> = self
-            .zones
-            .iter()
-            .zip(colors)
-            .map(|(&zone, c)| ZoneWrite::lit(zone, [c.r, c.g, c.b]))
-            .collect();
-        self.write(&writes)?;
+        let mut whole = Vec::new();
+        let mut each = Vec::new();
+        let mut rest = colors;
+        for (&zone, channel) in self.zones.iter().zip(&self.descriptor.channels) {
+            let (mine, after) = rest.split_at(channel.leds.min(rest.len()));
+            rest = after;
+            match mine {
+                [] => {}
+                [c] => whole.push(ZoneWrite::lit(zone, [c.r, c.g, c.b])),
+                many => each.push(LedWrite {
+                    zone,
+                    leds: many.iter().map(|c| [c.r, c.g, c.b]).collect(),
+                }),
+            }
+        }
+        let mut controller = self.controller.lock().unwrap_or_else(PoisonError::into_inner);
+        if each.is_empty() {
+            controller.write_zones(&whole)
+        } else {
+            controller.write_leds(&whole, &each)
+        }
+        .map_err(|e| e.to_string())?;
+        drop(controller);
         self.last = colors.to_vec();
         Ok(())
     }
@@ -216,5 +237,58 @@ mod tests {
                 ZoneWrite::off(2),
             ]
         );
+    }
+
+    #[test]
+    fn a_port_with_several_leds_is_coloured_one_by_one() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let strips = Arc::new(Mutex::new(Vec::new()));
+        let fake: Box<dyn Controller> = Box::new(Ports {
+            zones: vec![Zone::new(5, "D_LED1").addressable(256)],
+            whole: sent.clone(),
+            each: strips.clone(),
+        });
+        let mut device = describe("frugal:y", fake.as_ref());
+        assert_eq!(device.descriptor.channels[0].max_leds, 256);
+        device.descriptor.channels[0].leds = 2;
+        let mut driver = FrugalDriver::new(device.descriptor, Arc::new(Mutex::new(fake)));
+        driver
+            .write_frame(&[Rgb::new(1, 2, 3), Rgb::new(4, 5, 6)])
+            .unwrap();
+        assert!(sent.lock().unwrap().is_empty());
+        assert_eq!(strips.lock().unwrap()[0].leds, [[1, 2, 3], [4, 5, 6]]);
+    }
+
+    struct Ports {
+        zones: Vec<Zone>,
+        whole: Arc<Mutex<Vec<ZoneWrite>>>,
+        each: Arc<Mutex<Vec<LedWrite>>>,
+    }
+
+    impl Controller for Ports {
+        fn name(&self) -> &str {
+            "Board"
+        }
+        fn zones(&self) -> &[Zone] {
+            &self.zones
+        }
+        fn supported_modes(&self) -> &'static [Mode] {
+            &[Mode::Static]
+        }
+        fn hardware_animates(&self, _: Mode) -> bool {
+            false
+        }
+        fn set_correction(&mut self, _: Correction) {}
+        fn set_mode(&mut self, _: Mode, _: u8) -> frugalrgb_core::Result<()> {
+            Ok(())
+        }
+        fn write_zones(&mut self, zones: &[ZoneWrite]) -> frugalrgb_core::Result<()> {
+            self.whole.lock().unwrap().extend_from_slice(zones);
+            Ok(())
+        }
+        fn write_leds(&mut self, _: &[ZoneWrite], leds: &[LedWrite]) -> frugalrgb_core::Result<()> {
+            self.each.lock().unwrap().extend_from_slice(leds);
+            Ok(())
+        }
     }
 }

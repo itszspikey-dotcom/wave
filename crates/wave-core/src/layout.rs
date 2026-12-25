@@ -218,7 +218,87 @@ impl Default for LayoutConfig {
     }
 }
 
+/// The one-LED stand-in a port carries while nothing is added to it.
+pub fn is_placeholder(list: &[ComponentPlacement]) -> bool {
+    matches!(list, [only] if only.leds == 1 && only.id.starts_with("ch-"))
+}
+
 impl LayoutConfig {
+    /// What the user has added to a port.
+    pub fn port_devices(&self, key: &str) -> &[ComponentPlacement] {
+        match self.components.get(key) {
+            Some(list) if !is_placeholder(list) => list,
+            _ => &[],
+        }
+    }
+
+    /// Gives every port as many LEDs as the devices added to it.
+    pub fn fit_ports(&self, devices: &mut [DeviceDescriptor]) {
+        for dev in devices {
+            for ch in dev.channels.iter_mut().filter(|c| c.max_leds > 0) {
+                let key = channel_config_key(&dev.key, &ch.name);
+                let added: usize = self.port_devices(&key).iter().map(|c| c.leds).sum();
+                ch.leds = added.clamp(1, ch.max_leds);
+            }
+        }
+    }
+
+    /// Adds a device to the end of a port's chain.
+    pub fn add_port_device(&mut self, key: &str, name: &str, leds: usize, shape: PlacementShape) {
+        let list = self.components.entry(key.into()).or_default();
+        if is_placeholder(list) {
+            list.clear();
+        }
+        let n = (1..)
+            .find(|n| list.iter().all(|c| c.id != format!("added-{n}")))
+            .unwrap_or(1);
+        let (w, h) = match shape {
+            PlacementShape::Line => (80.0, 18.0),
+            PlacementShape::Ring => (48.0, 48.0),
+            PlacementShape::Grid => (48.0, 48.0),
+        };
+        let mut added = ComponentPlacement {
+            id: format!("added-{n}"),
+            name: format!("{name} {n}"),
+            leds: leds.max(1),
+            x: 24.0 + (n as f32 * 14.0) % 150.0,
+            y: 24.0 + (n as f32 * 11.0) % 120.0,
+            w,
+            h,
+            rotation: 0.0,
+            shape,
+            reverse: false,
+            flip_x: false,
+            flip_y: false,
+            brightness: 100,
+            coords: Vec::new(),
+        };
+        added.clamp_to_canvas();
+        list.push(added);
+    }
+
+    /// Changes an added device's LED count.
+    pub fn resize_port_device(&mut self, key: &str, id: &str, change: isize, max: usize) {
+        let Some(list) = self.components.get_mut(key) else {
+            return;
+        };
+        let others: usize = list.iter().filter(|c| c.id != id).map(|c| c.leds).sum();
+        if let Some(c) = list.iter_mut().find(|c| c.id == id) {
+            let room = max.saturating_sub(others).max(1);
+            c.leds = c.leds.saturating_add_signed(change).clamp(1, room);
+        }
+    }
+
+    pub fn remove_port_device(&mut self, key: &str, id: &str) {
+        let Some(list) = self.components.get_mut(key) else {
+            return;
+        };
+        list.retain(|c| c.id != id);
+        if list.is_empty() {
+            self.components.remove(key);
+        }
+    }
+
     pub fn clamp_all(&mut self) {
         self.brightness = self.brightness.min(100);
         for list in self.components.values_mut() {
@@ -382,6 +462,9 @@ impl LayoutPresetStore {
 pub struct ChannelDescriptor {
     pub name: String,
     pub leds: usize,
+    /// Above 0 the channel is a port: the user says what is plugged into it,
+    /// up to this many LEDs. 0 means its LEDs are fixed.
+    pub max_leds: usize,
 }
 
 /// What a driver contributes to the layout before placement.
@@ -558,7 +641,7 @@ mod tests {
                 .iter()
                 .map(|(n, l)| ChannelDescriptor {
                     name: (*n).into(),
-                    leds: *l,
+                    leds: *l, max_leds: 0
                 })
                 .collect(),
         }
@@ -589,4 +672,35 @@ mod tests {
         assert_eq!(layout.points[0].x, CANVAS_W / 2);
     }
 
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    #[test]
+    fn a_port_is_as_long_as_what_is_added_to_it() {
+        let mut devices = vec![DeviceDescriptor {
+            key: "k".into(),
+            name: "Board".into(),
+            kind: "motherboard".into(),
+            channels: vec![ChannelDescriptor { name: "P".into(), leds: 1, max_leds: 40 }],
+        }];
+        let key = channel_config_key("k", "P");
+        let mut cfg = LayoutConfig::default_for(&devices);
+        assert!(cfg.port_devices(&key).is_empty());
+
+        cfg.add_port_device(&key, "Fan", 16, PlacementShape::Ring);
+        cfg.add_port_device(&key, "Strip", 30, PlacementShape::Line);
+        assert_eq!(cfg.port_devices(&key).len(), 2);
+        cfg.fit_ports(&mut devices);
+        assert_eq!(devices[0].channels[0].leds, 40);
+
+        cfg.resize_port_device(&key, "added-2", 100, 40);
+        assert_eq!(cfg.port_devices(&key)[1].leds, 24);
+        cfg.remove_port_device(&key, "added-1");
+        cfg.remove_port_device(&key, "added-2");
+        cfg.fit_ports(&mut devices);
+        assert_eq!(devices[0].channels[0].leds, 1);
+    }
 }

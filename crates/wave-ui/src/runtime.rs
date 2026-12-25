@@ -96,6 +96,8 @@ pub struct ChannelItem {
     #[allow(dead_code)]
     pub device_kind: String,
     pub leds: usize,
+    /// Above 0 for a port the user adds devices to.
+    pub max_leds: usize,
     pub slot_start: usize,
 }
 
@@ -330,6 +332,7 @@ fn build_channel_items(descriptors: &[DeviceDescriptor]) -> Vec<ChannelItem> {
                 channel_name: ch.name.clone(),
                 device_kind: dev.kind.clone(),
                 leds: n,
+                max_leds: ch.max_leds,
                 slot_start: slot,
             });
             slot += n;
@@ -378,8 +381,14 @@ fn start_rig(
         .into_iter()
         .partition(|d| opted_in.contains(&d.descriptor.key));
     found.extend(on);
-    let descriptors: Vec<DeviceDescriptor> = found.iter().map(|d| d.descriptor.clone()).collect();
+    let mut descriptors: Vec<DeviceDescriptor> =
+        found.iter().map(|d| d.descriptor.clone()).collect();
     let store = store.unwrap_or_else(|| load_layout_store(&descriptors));
+    // Ports are as long as what the user added to them.
+    store.active_config().fit_ports(&mut descriptors);
+    for (d, fitted) in found.iter_mut().zip(&descriptors) {
+        d.descriptor = fitted.clone();
+    }
     let layout = Layout::build_with_config(&descriptors, &store.active_config());
 
     let manager = DeviceManager::start(&found, &layout, disabled);
@@ -548,6 +557,18 @@ fn runtime_main(
                     manager = rig.manager;
                     descriptors = rig.descriptors;
                     layout_cfg = store.active_config();
+                    // A port that changed length needs its driver restarted.
+                    let mut fitted = descriptors.clone();
+                    layout_cfg.fit_ports(&mut fitted);
+                    let sizes = |list: &[DeviceDescriptor]| -> Vec<usize> {
+                        list.iter()
+                            .flat_map(|d| d.channels.iter().map(|c| c.leds))
+                            .collect()
+                    };
+                    if sizes(&fitted) != sizes(&descriptors) {
+                        pending = Some(Command::Rescan);
+                        continue;
+                    }
                     layout = Layout::build_with_config(&descriptors, &layout_cfg);
                     points = layout.points.clone();
                     brightness = layout_cfg.per_led_brightness(&descriptors);
@@ -569,6 +590,18 @@ fn runtime_main(
                         let _ = ev_tx.send(Event::Error(format!("layout: {e}")));
                     }
                     layout_cfg = store.active_config();
+                    // A port that changed length needs its driver restarted.
+                    let mut fitted = descriptors.clone();
+                    layout_cfg.fit_ports(&mut fitted);
+                    let sizes = |list: &[DeviceDescriptor]| -> Vec<usize> {
+                        list.iter()
+                            .flat_map(|d| d.channels.iter().map(|c| c.leds))
+                            .collect()
+                    };
+                    if sizes(&fitted) != sizes(&descriptors) {
+                        pending = Some(Command::Rescan);
+                        continue;
+                    }
                     layout = Layout::build_with_config(&descriptors, &layout_cfg);
                     points = layout.points.clone();
                     brightness = layout_cfg.per_led_brightness(&descriptors);

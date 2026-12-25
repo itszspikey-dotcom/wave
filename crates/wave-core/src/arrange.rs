@@ -339,7 +339,7 @@ mod tests {
                 .iter()
                 .map(|&(name, leds)| ChannelDescriptor {
                     name: name.into(),
-                    leds,
+                    leds, max_leds: 0
                 })
                 .collect(),
         }

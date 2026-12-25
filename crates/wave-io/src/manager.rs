@@ -673,6 +673,7 @@ mod tests {
         described.channels.push(wave_core::ChannelDescriptor {
             name: "LEDs".into(),
             leds: 2,
+            max_leds: 0,
         });
         let driver = Box::new(Recording {
             descriptor: described,
@@ -727,6 +728,7 @@ mod tests {
         described.channels.push(wave_core::ChannelDescriptor {
             name: "LEDs".into(),
             leds: 2,
+            max_leds: 0,
         });
         let driver = Box::new(Recording {
             descriptor: described,
@@ -838,6 +840,7 @@ mod tests {
         described.channels.push(wave_core::ChannelDescriptor {
             name: "LEDs".into(),
             leds: 2,
+            max_leds: 0,
         });
         let driver = Box::new(Recording {
             descriptor: described.clone(),
