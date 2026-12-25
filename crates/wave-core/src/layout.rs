@@ -277,6 +277,17 @@ impl LayoutConfig {
         list.push(added);
     }
 
+    /// Renames an added device. A blank name is not taken.
+    pub fn rename_port_device(&mut self, key: &str, id: &str, name: &str) {
+        if name.trim().is_empty() {
+            return;
+        }
+        let list = self.components.get_mut(key);
+        if let Some(c) = list.and_then(|l| l.iter_mut().find(|c| c.id == id)) {
+            c.name = name.into();
+        }
+    }
+
     /// Changes an added device's LED count.
     pub fn resize_port_device(&mut self, key: &str, id: &str, change: isize, max: usize) {
         let Some(list) = self.components.get_mut(key) else {
@@ -725,6 +736,15 @@ mod port_tests {
         cfg.remove_port_device(&key, "added-2");
         cfg.fit_ports(&mut devices);
         assert_eq!(devices[0].channels[0].leds, 1);
+    }
+
+    #[test]
+    fn an_added_device_can_be_renamed_but_not_blanked() {
+        let mut cfg = LayoutConfig::default();
+        cfg.add_port_device("k", "Fan", 16, PlacementShape::Ring);
+        cfg.rename_port_device("k", "added-1", "Top fan");
+        cfg.rename_port_device("k", "added-1", "  ");
+        assert_eq!(cfg.port_devices("k")[0].name, "Top fan");
     }
 
     #[test]

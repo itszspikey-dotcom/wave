@@ -198,6 +198,17 @@ enum ActiveCommand {
     Native(NativeKind, Option<Rgb>),
 }
 
+/// A field of an added device that is being typed into.
+struct Typing {
+    port: String,
+    id: String,
+    /// The name; otherwise the LED count.
+    name: bool,
+    text: String,
+    /// Nothing typed yet: the first character replaces the text.
+    fresh: bool,
+}
+
 pub struct WaveApp {
     runtime: Runtime,
     page: NavPage,
@@ -225,9 +236,9 @@ pub struct WaveApp {
     picker_channel: Option<(String, String, usize)>,
     picker_query: String,
     picker_focus: FocusHandle,
-    count_focus: FocusHandle,
-    /// The added device whose LED count is being typed: port, id and digits.
-    typing_count: Option<(String, String, String)>,
+    type_focus: FocusHandle,
+    /// The name or LED count being typed on the Devices page.
+    typing: Option<Typing>,
     selected_comp: Option<(String, String)>,
     layout_dirty: bool,
     guide: Option<Guide>,
@@ -299,7 +310,7 @@ impl WaveApp {
         let root_focus = cx.focus_handle();
         let search_focus = cx.focus_handle();
         let picker_focus = cx.focus_handle();
-        let count_focus = cx.focus_handle();
+        let type_focus = cx.focus_handle();
 
         let poll_events = events;
         let poll = cx.spawn(async move |this, cx| loop {
@@ -361,8 +372,8 @@ impl WaveApp {
             picker_channel: None,
             picker_query: String::new(),
             picker_focus,
-            count_focus,
-            typing_count: None,
+            type_focus,
+            typing: None,
             selected_comp: None,
             layout_dirty: false,
             guide: None,
@@ -4801,40 +4812,133 @@ impl WaveApp {
         self.save_active_preset(cx);
     }
 
-    /// A key pressed while typing an LED count. Every number typed takes effect
-    /// at once.
-    fn count_key(&mut self, e: &KeyDownEvent, max: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((port, id, digits)) = self.typing_count.as_mut() else {
+    /// Starts typing into an added device's name or LED count.
+    fn start_typing(
+        &mut self,
+        port: String,
+        id: String,
+        name: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.typing = Some(Typing {
+            port,
+            id,
+            name: name.is_some(),
+            text: name.unwrap_or_default(),
+            fresh: true,
+        });
+        window.focus(&self.type_focus, cx);
+        cx.notify();
+    }
+
+    /// A key pressed while typing. What is typed takes effect at once.
+    fn typing_key(&mut self, e: &KeyDownEvent, max: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let ks = &e.keystroke;
+        let Some(typing) = self.typing.as_mut() else {
             return;
         };
+        if ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform {
+            return;
+        }
         cx.stop_propagation();
-        match e.keystroke.key.as_str() {
+        match ks.key.as_str() {
             "enter" | "escape" | "tab" => {
-                self.typing_count = None;
+                self.typing = None;
                 window.focus(&self.root_focus, cx);
                 cx.notify();
                 return;
             }
             "backspace" => {
-                digits.pop();
+                typing.text.pop();
+                typing.fresh = false;
             }
-            key if key.len() == 1 && key.as_bytes()[0].is_ascii_digit() && digits.len() < 4 => {
-                digits.push_str(key);
+            key => {
+                let typed = if key == "space" {
+                    Some(" ")
+                } else {
+                    ks.key_char.as_deref()
+                };
+                let Some(ch) = typed.and_then(|t| {
+                    let mut chars = t.chars();
+                    chars.next().filter(|_| chars.next().is_none())
+                }) else {
+                    return;
+                };
+                let fits = if typing.name {
+                    !ch.is_control() && (typing.fresh || typing.text.chars().count() < 40)
+                } else {
+                    ch.is_ascii_digit() && (typing.fresh || typing.text.len() < 4)
+                };
+                if !fits {
+                    return;
+                }
+                if typing.fresh {
+                    typing.text.clear();
+                    typing.fresh = false;
+                }
+                typing.text.push(ch);
             }
-            _ => return,
         }
-        let (port, id, typed) = (port.clone(), id.clone(), digits.parse::<usize>().ok());
-        let current = self
-            .layout_cfg
-            .port_devices(&port)
-            .iter()
-            .find(|c| c.id == id)
-            .map(|c| c.leds);
-        if let (Some(typed), Some(current)) = (typed.filter(|&n| n > 0), current) {
-            let change = typed as isize - current as isize;
-            self.change_ports(cx, |cfg| cfg.resize_port_device(&port, &id, change, max));
+        let (port, id, name) = (typing.port.clone(), typing.id.clone(), typing.name);
+        let text = typing.text.clone();
+        if name {
+            self.change_ports(cx, |cfg| cfg.rename_port_device(&port, &id, &text));
+        } else {
+            let current = self
+                .layout_cfg
+                .port_devices(&port)
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| c.leds);
+            let typed = text.parse::<usize>().ok().filter(|&n| n > 0);
+            if let (Some(typed), Some(current)) = (typed, current) {
+                let change = typed as isize - current as isize;
+                self.change_ports(cx, |cfg| cfg.resize_port_device(&port, &id, change, max));
+            }
         }
         cx.notify();
+    }
+
+    /// A value on the Devices page that turns into a text field when clicked.
+    /// `name` is set for a name, which starts out as it is.
+    #[allow(clippy::too_many_arguments)]
+    fn typed_chip(
+        &self,
+        port: &str,
+        id: &str,
+        name: Option<&str>,
+        shown: String,
+        max: usize,
+        typing: bool,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let is_name = name.is_some();
+        let now = self
+            .typing
+            .as_ref()
+            .filter(|t| typing && t.port == port && t.id == id && t.name == is_name);
+        let label = match now {
+            Some(t) if is_name => format!("{}|", t.text),
+            Some(t) if !t.text.is_empty() => format!("{}| LEDs", t.text),
+            _ => shown,
+        };
+        let kind = if is_name { "name" } else { "count" };
+        let (port, id, name) = (port.to_string(), id.to_string(), name.map(String::from));
+        port_chip(format!("{kind}-{port}-{id}"))
+            .max_w_full()
+            .child(div().truncate().child(label))
+            .when(now.is_some(), |chip| {
+                chip.border_1()
+                    .border_color(cyan())
+                    .track_focus(&self.type_focus)
+                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                        this.typing_key(e, max, window, cx)
+                    }))
+            })
+            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                this.start_typing(port.clone(), id.clone(), name.clone(), window, cx)
+            }))
     }
 
     /// Saves the added controllers, drops the layout entries of channels that
@@ -4946,48 +5050,29 @@ impl WaveApp {
                                 }))
                         });
                         let (key, id) = (key.clone(), c.id.clone());
-                        let digits = self
-                            .typing_count
-                            .as_ref()
-                            .filter(|(k, i, _)| typing && *k == key && *i == id)
-                            .map(|(_, _, digits)| digits.clone());
-                        let editing = digits.is_some();
-                        // What was typed, or the count it has until then.
-                        let count = match digits {
-                            Some(digits) if !digits.is_empty() => format!("{digits}| LEDs"),
-                            _ => format!("{} LEDs", c.leds),
-                        };
-                        let (type_key, type_id) = (key.clone(), id.clone());
-                        let count = port_chip(format!("count-{key}-{id}"))
-                            .child(count)
-                            .when(editing, |chip| {
-                                chip.border_1()
-                                    .border_color(cyan())
-                                    .track_focus(&self.count_focus)
-                                    .on_key_down(cx.listener(
-                                        move |this, e: &KeyDownEvent, window, cx| {
-                                            this.count_key(e, max, window, cx)
-                                        },
-                                    ))
-                            })
-                            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
-                                this.typing_count =
-                                    Some((type_key.clone(), type_id.clone(), String::new()));
-                                window.focus(&this.count_focus, cx);
-                                cx.notify();
-                            }));
+                        let count = self.typed_chip(
+                            &key,
+                            &id,
+                            None,
+                            format!("{} LEDs", c.leds),
+                            max,
+                            typing,
+                            cx,
+                        );
+                        let name = self.typed_chip(
+                            &key,
+                            &id,
+                            Some(&c.name),
+                            c.name.clone(),
+                            max,
+                            typing,
+                            cx,
+                        );
                         div()
                             .flex()
                             .items_center()
                             .gap(px(4.))
-                            .child(
-                                div()
-                                    .w(px(96.))
-                                    .text_size(px(12.))
-                                    .text_color(text_hi())
-                                    .truncate()
-                                    .child(c.name.clone()),
-                            )
+                            .child(div().w(px(140.)).flex().text_color(text_hi()).child(name))
                             .child(div().w(px(76.)).flex().child(count))
                             .children(steps)
                             .child(
@@ -5061,7 +5146,7 @@ impl WaveApp {
     }
 
     fn devices_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let typing = self.count_focus.is_focused(window);
+        let typing = self.type_focus.is_focused(window);
         let rows: Vec<AnyElement> = self
             .devices
             .iter()
