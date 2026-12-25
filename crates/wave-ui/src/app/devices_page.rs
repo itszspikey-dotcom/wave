@@ -65,7 +65,7 @@ impl Render for LiftedRow {
                     .min_w(px(0.))
                     .px(px(6.))
                     .truncate()
-                    .text_size(px(12.5))
+                    .text_size(ts(12.5))
                     .text_color(text_hi())
                     .child(d.name.clone()),
             )
@@ -78,7 +78,7 @@ impl Render for LiftedRow {
                     .border_color(divider())
                     .flex()
                     .items_center()
-                    .text_size(px(11.5))
+                    .text_size(ts(11.5))
                     .text_color(text_lo())
                     .child(step("-10"))
                     .child(step("-1"))
@@ -106,7 +106,7 @@ fn grip() -> gpui::Div {
         .flex_none()
         .pl(px(4.))
         .cursor(CursorStyle::OpenHand)
-        .text_size(px(13.))
+        .text_size(ts(13.))
         .text_color(text_dim())
         .child("\u{2630}")
 }
@@ -453,13 +453,13 @@ impl WaveApp {
                         .flex_col()
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(ts(12.))
                                 .text_color(text_hi())
                                 .child(kind),
                         )
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(ts(11.))
                                 .text_color(text_dim())
                                 .child(format!("{leds} LEDs")),
                         ),
@@ -502,12 +502,12 @@ impl WaveApp {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child(title),
                     )
-                    .child(div().text_size(px(11.5)).text_color(text_lo()).child(hint)),
+                    .child(div().text_size(ts(11.5)).text_color(text_lo()).child(hint)),
             )
             .when(room > 0, |panel| {
                 panel.child(div().flex().flex_wrap().gap(px(8.)).children(options))
@@ -563,7 +563,7 @@ impl WaveApp {
             .overflow_hidden()
             .flex()
             .items_center()
-            .text_size(px(11.5))
+            .text_size(ts(11.5))
             .child(step("-10", -10))
             .child(step("-1", -1))
             .child(count)
@@ -609,7 +609,7 @@ impl WaveApp {
                     .flex_1()
                     .min_w(px(0.))
                     .flex()
-                    .text_size(px(12.5))
+                    .text_size(ts(12.5))
                     .child(name),
             )
             .when(self.running.is_some() && !live.is_empty(), |row| {
@@ -723,7 +723,7 @@ impl WaveApp {
                             .flex_none()
                             .max_w(px(220.))
                             .truncate()
-                            .text_size(px(13.))
+                            .text_size(ts(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child(port.item.channel_name.clone()),
@@ -734,7 +734,7 @@ impl WaveApp {
                                 .flex_1()
                                 .min_w(px(0.))
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_size(ts(12.))
                                 .text_color(text_dim())
                                 .child(names.join(", ")),
                         )
@@ -746,7 +746,7 @@ impl WaveApp {
                 div()
                     .w(px(96.))
                     .flex_none()
-                    .text_size(px(11.5))
+                    .text_size(ts(11.5))
                     .text_color(text_lo())
                     .child(format!("{} of {max} LEDs", port.used)),
             )
@@ -826,7 +826,7 @@ impl WaveApp {
                     div()
                         .max_w(px(160.))
                         .truncate()
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(text_lo())
                         .child(port.item.channel_name.clone()),
                 )
@@ -849,7 +849,7 @@ impl WaveApp {
                 .gap(px(6.))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ts(11.5))
                         .text_color(text_dim())
                         .child("Channels with nothing added yet"),
                 )
@@ -881,7 +881,7 @@ impl WaveApp {
                 .child(
                     div()
                         .pr(px(6.))
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(text_lo())
                         .child(format!("{count} of {max} channels")),
                 )
@@ -1041,7 +1041,7 @@ impl WaveApp {
                                 div()
                                     .min_w(px(0.))
                                     .truncate()
-                                    .text_size(px(15.))
+                                    .text_size(ts(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if off { text_lo() } else { text_hi() })
                                     .child(d.name.clone()),
@@ -1052,7 +1052,7 @@ impl WaveApp {
                                     .flex()
                                     .items_center()
                                     .gap(px(5.))
-                                    .text_size(px(11.5))
+                                    .text_size(ts(11.5))
                                     .text_color(state_colour)
                                     .child(dot(state_colour))
                                     .child(state),
@@ -1063,12 +1063,12 @@ impl WaveApp {
                             .flex()
                             .flex_wrap()
                             .gap_x(px(12.))
-                            .text_size(px(11.5))
+                            .text_size(ts(11.5))
                             .text_color(text_lo())
                             .children(facts.into_iter().map(|f| div().flex_none().child(f))),
                     )
                     .children(d.failed.clone().map(|why| {
-                        div().text_size(px(12.)).text_color(coral()).child(why)
+                        div().text_size(ts(12.)).text_color(coral()).child(why)
                     })),
             );
 
@@ -1181,7 +1181,7 @@ impl WaveApp {
                 div()
                     .flex_1()
                     .min_w(px(260.))
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(text_lo())
                     .child(
                         "Wave finds the controllers it can light by itself. One added here can be \
@@ -1239,21 +1239,21 @@ impl WaveApp {
                                     .gap(px(10.))
                                     .child(
                                         div()
-                                            .text_size(px(18.))
+                                            .text_size(ts(18.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_hi())
                                             .child("Devices"),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(ts(12.5))
                                             .text_color(text_lo())
                                             .child(format!("{connected} connected")),
                                     ),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .text_color(text_dim())
                                     .child("Press Flash to make something blink and see which one it is."),
                             ),
@@ -1305,7 +1305,7 @@ impl WaveApp {
                                         .py(px(40.))
                                         .flex()
                                         .justify_center()
-                                        .text_size(px(12.5))
+                                        .text_size(ts(12.5))
                                         .text_color(text_lo())
                                         .child(
                                             "No lighting devices found. Connect one and press \
@@ -1329,7 +1329,7 @@ impl WaveApp {
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child("Hardware output"),
                     )
@@ -1354,7 +1354,7 @@ fn flash_button(id: String, enabled: bool) -> gpui::Stateful<gpui::Div> {
     button
         .px(px(9.))
         .h(px(24.))
-        .text_size(px(11.5))
+        .text_size(ts(11.5))
         .child("Flash")
 }
 
@@ -1370,7 +1370,7 @@ fn outlined(button: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
         .border_1()
         .border_color(divider())
         .bg(input_bg())
-        .text_size(px(12.))
+        .text_size(ts(12.))
         .text_color(text_mid())
 }
 
@@ -1398,7 +1398,7 @@ fn plain_button(id: String) -> gpui::Stateful<gpui::Div> {
         .flex()
         .items_center()
         .rounded(px(6.))
-        .text_size(px(11.5))
+        .text_size(ts(11.5))
         .text_color(text_lo())
 }
 
@@ -1412,7 +1412,7 @@ fn power_switch(index: usize, on: bool, enabled: bool) -> gpui::Stateful<gpui::D
         .items_center()
         .justify_end()
         .gap(px(7.))
-        .text_size(px(11.5))
+        .text_size(ts(11.5))
         .text_color(if on && enabled { text_mid() } else { text_dim() })
         .when(enabled, |s| s.cursor(CursorStyle::PointingHand))
         .child(if on { "On" } else { "Off" })

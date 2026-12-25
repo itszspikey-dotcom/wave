@@ -2,6 +2,7 @@
 //! flat graphite charcoal, hairline dividers, dense full-bleed tables,
 //! docked inspector, and real GPU-painted vector line/area charts.
 
+use crate::theme::ts;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -238,6 +239,8 @@ pub struct WaveApp {
     picker_query: String,
     picker_focus: FocusHandle,
     type_focus: FocusHandle,
+    /// The window material last asked for.
+    material: WindowBackgroundAppearance,
     /// The name or LED count being typed on the Devices page.
     typing: Option<Typing>,
     /// Where the fan or strip being dragged is now: port and id.
@@ -303,7 +306,11 @@ impl WaveApp {
         let opted_in = state.enabled_devices.iter().cloned().collect();
         let (runtime, events) = Runtime::spawn(disabled, opted_in, state.added_descriptors());
         look::reload();
-        set_light(look::get(|l| Some(l.is_light())).unwrap_or(state.light_theme));
+        set_light(
+            look::get(|l| Some(l.is_light()))
+                .or_else(|| look::light_argument(std::env::args()))
+                .unwrap_or(state.light_theme),
+        );
         set_christmas(state.christmas && look::get(|_| Some(())).is_none());
         let initial_fps = state.fps_cap;
         let initial_inspector = state.show_inspector;
@@ -386,6 +393,7 @@ impl WaveApp {
             picker_query: String::new(),
             picker_focus,
             type_focus,
+            material: WindowBackgroundAppearance::Transparent,
             typing: None,
             dragging: None,
             slides: Default::default(),
@@ -1353,7 +1361,7 @@ impl WaveApp {
                 .justify_center()
                 .cursor(CursorStyle::PointingHand)
                 .hover(|s| s.bg(row_hover()))
-                .text_size(px(12.5))
+                .text_size(ts(12.5))
                 .text_color(text_hi())
                 .child(label)
         }
@@ -1379,9 +1387,9 @@ impl WaveApp {
                 "On the canvas, drag from the green end to the other end."
             };
             return panel
-                .child(div().text_size(px(11.5)).text_color(text_lo()).child(progress))
-                .child(div().text_size(px(12.)).text_color(text_hi()).child(item.name.clone()))
-                .child(div().text_size(px(11.5)).text_color(text_mid()).child(how))
+                .child(div().text_size(ts(11.5)).text_color(text_lo()).child(progress))
+                .child(div().text_size(ts(12.)).text_color(text_hi()).child(item.name.clone()))
+                .child(div().text_size(ts(11.5)).text_color(text_mid()).child(how))
                 .child(
                     div()
                         .flex()
@@ -1455,7 +1463,7 @@ impl WaveApp {
                     .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                         this.save_active_preset(cx);
                     }))
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cta_text())
                     .child(if self.layout_dirty {
@@ -1646,7 +1654,7 @@ impl WaveApp {
                 div()
                     .flex_1()
                     .min_w(px(0.))
-                    .text_size(px(12.5))
+                    .text_size(ts(12.5))
                     .text_color(if self.query.is_empty() {
                         text_dim()
                     } else {
@@ -1663,7 +1671,7 @@ impl WaveApp {
                 el.child(
                     div()
                         .id("title-search-clear")
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(text_lo())
                         .cursor(CursorStyle::PointingHand)
                         .hover(|s| s.text_color(text_hi()))
@@ -1699,7 +1707,7 @@ impl WaveApp {
                     .child(wave_mark(is_live))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(ts(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child("Wave"),
@@ -1747,7 +1755,7 @@ impl WaveApp {
                                 this.state.save();
                                 cx.notify();
                             }))
-                            .text_size(px(11.5))
+                            .text_size(ts(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
                             .child(if is_light() { "Glass" } else { "Dark" }),
@@ -1802,7 +1810,7 @@ impl WaveApp {
                                     window.remove_window();
                                 }
                             }))
-                            .child(div().text_size(px(13.)).text_color(text_mid()).child("×")),
+                            .child(div().text_size(ts(13.)).text_color(text_mid()).child("×")),
                     ),
             )
             .into_any_element()
@@ -1862,7 +1870,7 @@ impl WaveApp {
                 .child(icon)
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .font_weight(if active {
                             FontWeight::MEDIUM
                         } else {
@@ -1984,7 +1992,7 @@ impl WaveApp {
                     } else {
                         rgba(0x00000000)
                     })
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(if active { text_hi() } else { text_lo() })
                     .hover(move |s| {
                         if active {
@@ -2024,7 +2032,7 @@ impl WaveApp {
                 div()
                     .px(px(6.))
                     .mb(px(6.))
-                    .text_size(px(11.5))
+                    .text_size(ts(11.5))
                     .text_color(text_lo())
                     .child("Quick solid"),
             )
@@ -2045,7 +2053,7 @@ impl WaveApp {
                     .flex()
                     .flex_row()
                     .justify_between()
-                    .text_size(px(11.5))
+                    .text_size(ts(11.5))
                     .text_color(text_lo())
                     .child("Frame cap")
                     .child(div().text_color(text_dim()).child("Hz")),
@@ -2107,7 +2115,7 @@ impl WaveApp {
                         this.filter = f;
                         cx.notify();
                     }))
-                    .text_size(px(12.5))
+                    .text_size(ts(12.5))
                     .text_color(if active { text_hi() } else { text_lo() })
                     .child(f.label())
                     .into_any_element(),
@@ -2154,12 +2162,12 @@ impl WaveApp {
                             .child(dot(if is_live { accent() } else { text_dim() }))
                             .child(
                                 div()
-                                    .text_size(px(18.))
+                                    .text_size(ts(18.))
                                     .text_color(text_hi())
                                     .child(title),
                             ),
                     )
-                    .child(div().text_size(px(11.5)).text_color(text_lo()).child(format!(
+                    .child(div().text_size(ts(11.5)).text_color(text_lo()).child(format!(
                         "{} devices · {} LEDs",
                         self.devices.len(),
                         self.total_leds()
@@ -2261,7 +2269,7 @@ impl WaveApp {
                             }))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .font_weight(if is_running {
                                         FontWeight::MEDIUM
                                     } else {
@@ -2294,7 +2302,7 @@ impl WaveApp {
                         div()
                             .w(px(82.))
                             .flex_none()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .text_color(text_lo())
                             .child(row.origin_label()),
                     )
@@ -2302,7 +2310,7 @@ impl WaveApp {
                         div()
                             .w(px(136.))
                             .flex_none()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .text_color(text_lo())
                             .truncate()
                             .child(row.publisher().to_string()),
@@ -2318,7 +2326,7 @@ impl WaveApp {
                     .py(px(48.))
                     .flex()
                     .justify_center()
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(text_lo())
                     .child("No matching effects")
                     .into_any_element(),
@@ -2348,7 +2356,7 @@ impl WaveApp {
                             .flex_1()
                             .min_w(px(0.))
                             .max_w(px(NAME_W))
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child(format!("{} effects", rows.len())),
                     )
@@ -2356,7 +2364,7 @@ impl WaveApp {
                         div()
                             .w(px(PREVIEW_W))
                             .flex_none()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child("Preview"),
                     )
@@ -2365,7 +2373,7 @@ impl WaveApp {
                         div()
                             .w(px(82.))
                             .flex_none()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child("Source"),
                     )
@@ -2373,7 +2381,7 @@ impl WaveApp {
                         div()
                             .w(px(136.))
                             .flex_none()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child("Publisher"),
                     )
@@ -2413,7 +2421,7 @@ impl WaveApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(18.))
+                            .text_size(ts(18.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child("Effects"),
@@ -2443,7 +2451,7 @@ impl WaveApp {
                                         this.show_inspector = !this.show_inspector;
                                         cx.notify();
                                     }))
-                                    .text_size(px(12.5))
+                                    .text_size(ts(12.5))
                                     .text_color(if self.show_inspector {
                                         text_hi()
                                     } else {
@@ -2485,7 +2493,7 @@ impl WaveApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
+                .text_size(ts(12.))
                 .text_color(text_lo())
                 .child("Select an effect")
                 .into_any_element();
@@ -2503,10 +2511,10 @@ impl WaveApp {
                 .justify_between()
                 .py(px(2.5))
                 .gap(px(10.))
-                .child(div().text_size(px(12.5)).text_color(text_lo()).child(k))
+                .child(div().text_size(ts(12.5)).text_color(text_lo()).child(k))
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(ts(12.5))
                         .text_color(text_hi())
                         .truncate()
                         .child(v),
@@ -2541,7 +2549,7 @@ impl WaveApp {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(14.))
+                                    .text_size(ts(14.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_hi())
                                     .truncate()
@@ -2549,7 +2557,7 @@ impl WaveApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .text_color(text_lo())
                                     .truncate()
                                     .child(format!("{} · {}", row.origin_label(), row.publisher())),
@@ -2559,7 +2567,7 @@ impl WaveApp {
                         div()
                             .id("fav-toggle-btn")
                             .px(px(5.))
-                            .text_size(px(13.))
+                            .text_size(ts(13.))
                             .text_color(if self.state.is_favorite(row.key()) {
                                 amber()
                             } else {
@@ -2584,7 +2592,7 @@ impl WaveApp {
                         div()
                             .id("close-inspector")
                             .px(px(4.))
-                            .text_size(px(13.))
+                            .text_size(ts(13.))
                             .text_color(text_lo())
                             .cursor(CursorStyle::PointingHand)
                             .hover(|s| s.text_color(text_hi()))
@@ -2614,13 +2622,13 @@ impl WaveApp {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(ts(11.))
                                     .text_color(text_lo())
                                     .child("Frame rate"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(15.))
+                                    .text_size(ts(15.))
                                     .font_weight(FontWeight::LIGHT)
                                     .text_color(text_hi())
                                     .child(if self.running.is_some() && self.stats.fps > 0.0 {
@@ -2650,13 +2658,13 @@ impl WaveApp {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(ts(11.))
                                     .text_color(text_lo())
                                     .child("Effect time"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(15.))
+                                    .text_size(ts(15.))
                                     .font_weight(FontWeight::LIGHT)
                                     .text_color(text_hi())
                                     .child(
@@ -2684,7 +2692,7 @@ impl WaveApp {
                     .child(
                         div()
                             .mb(px(4.))
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
                             .child("Details"),
@@ -2706,14 +2714,14 @@ impl WaveApp {
                     .gap(px(5.))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
                             .child("Description"),
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .line_height(px(16.))
                             .text_color(text_lo())
                             .child(row.description().to_string()),
@@ -2726,7 +2734,7 @@ impl WaveApp {
                     .gap(px(5.))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
                             .child("Buffer preview"),
@@ -2766,7 +2774,7 @@ impl WaveApp {
                             this.run_row(&run_row, cx);
                         }
                     }))
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cta_text())
                     .child(if is_running {
@@ -3063,7 +3071,7 @@ impl WaveApp {
                         .left(px(lx))
                         .top(px(ly))
                         .w(px(lw))
-                        .text_size(px(11.))
+                        .text_size(ts(11.))
                         .font_weight(if *is_sel {
                             FontWeight::MEDIUM
                         } else {
@@ -3264,7 +3272,7 @@ impl WaveApp {
                 .flex_row()
                 .items_center()
                 .gap(px(5.))
-                .child(div().text_size(px(12.)).text_color(text_lo()).child(label))
+                .child(div().text_size(ts(12.)).text_color(text_lo()).child(label))
                 .child(
                     div()
                         .h(px(24.))
@@ -3309,7 +3317,7 @@ impl WaveApp {
                                         cx.notify();
                                     }
                                 }))
-                                .text_size(px(12.5))
+                                .text_size(ts(12.5))
                                 .text_color(text_lo())
                                 .child("−"),
                         )
@@ -3318,7 +3326,7 @@ impl WaveApp {
                                 .w(px(34.))
                                 .flex()
                                 .justify_center()
-                                .text_size(px(12.))
+                                .text_size(ts(12.))
                                 .text_color(if enabled { text_hi() } else { text_dim() })
                                 .child(value),
                         )
@@ -3356,7 +3364,7 @@ impl WaveApp {
                                         cx.notify();
                                     }
                                 }))
-                                .text_size(px(12.5))
+                                .text_size(ts(12.5))
                                 .text_color(text_lo())
                                 .child("+"),
                         ),
@@ -3403,7 +3411,7 @@ impl WaveApp {
                         cx.notify();
                     }
                 }))
-                .text_size(px(11.5))
+                .text_size(ts(11.5))
                 .text_color(if active { text_hi() } else { text_mid() })
                 .child(label)
                 .into_any_element()
@@ -3559,7 +3567,7 @@ impl WaveApp {
                     cx.notify();
                 }
             }))
-            .text_size(px(11.5))
+            .text_size(ts(11.5))
             .text_color(text_mid())
             .child("Center");
 
@@ -3595,7 +3603,7 @@ impl WaveApp {
                     }
                 }
             }))
-            .text_size(px(11.5))
+            .text_size(ts(11.5))
             .text_color(text_mid())
             .child("Duplicate");
 
@@ -3624,7 +3632,7 @@ impl WaveApp {
                             .gap(px(10.))
                             .child(
                                 div()
-                                    .text_size(px(13.5))
+                                    .text_size(ts(13.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(if has_sel { text_hi() } else { text_lo() })
                                     .child(
@@ -3693,7 +3701,7 @@ impl WaveApp {
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                         this.switch_preset(n_click.clone(), cx);
                     }))
-                    .text_size(px(11.5))
+                    .text_size(ts(11.5))
                     .text_color(if active { text_hi() } else { text_lo() })
                     .child(name.clone())
                     .into_any_element(),
@@ -3711,7 +3719,7 @@ impl WaveApp {
                         .px(px(10.))
                         .pt(px(9.))
                         .pb(px(4.))
-                        .text_size(px(12.5))
+                        .text_size(ts(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(text_hi())
                         .child(ch.device_name.clone())
@@ -3732,7 +3740,7 @@ impl WaveApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ts(11.5))
                             .text_color(
                                 if self
                                     .layout_cfg
@@ -3772,7 +3780,7 @@ impl WaveApp {
                                 window.focus(&this.picker_focus, cx);
                                 cx.notify();
                             }))
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child("+ Add"),
                     )
@@ -3828,12 +3836,12 @@ impl WaveApp {
                                     .gap(px(1.))
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(ts(12.5))
                                             .text_color(if is_sel { text_hi() } else { text_mid() })
                                             .truncate()
                                             .child(comp.name.clone()),
                                     )
-                                    .child(div().text_size(px(11.)).text_color(text_lo()).child(
+                                    .child(div().text_size(ts(11.)).text_color(text_lo()).child(
                                         format!(
                                             "{} LEDs · {}",
                                             comp.leds,
@@ -3850,7 +3858,7 @@ impl WaveApp {
                                     div()
                                         .id(SharedString::from(format!("rm-{ck_rm}-{cid_rm}")))
                                         .px(px(4.))
-                                        .text_size(px(12.5))
+                                        .text_size(ts(12.5))
                                         .text_color(text_dim())
                                         .cursor(CursorStyle::PointingHand)
                                         .hover(|s| s.text_color(coral()))
@@ -3908,7 +3916,7 @@ impl WaveApp {
                                 .justify_between()
                                 .child(
                                     div()
-                                        .text_size(px(12.5))
+                                        .text_size(ts(12.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_hi())
                                         .child(format!("Add to {ch_pick_name}")),
@@ -3917,7 +3925,7 @@ impl WaveApp {
                                     div()
                                         .id("picker-close")
                                         .px(px(5.))
-                                        .text_size(px(12.))
+                                        .text_size(ts(12.))
                                         .text_color(text_lo())
                                         .cursor(CursorStyle::PointingHand)
                                         .hover(|s| s.text_color(text_hi()))
@@ -3958,7 +3966,7 @@ impl WaveApp {
                                     div()
                                         .flex_1()
                                         .min_w(px(0.))
-                                        .text_size(px(12.))
+                                        .text_size(ts(12.))
                                         .text_color(if self.picker_query.is_empty() {
                                             text_dim()
                                         } else {
@@ -4020,7 +4028,7 @@ impl WaveApp {
                                     this.layout_dirty = true;
                                     cx.notify();
                                 }))
-                                .text_size(px(11.5))
+                                .text_size(ts(11.5))
                                 .text_color(text_mid())
                                 .child("+ Custom strip"),
                         ),
@@ -4061,7 +4069,7 @@ impl WaveApp {
                                 .justify_between()
                                 .child(
                                     div()
-                                        .text_size(px(12.5))
+                                        .text_size(ts(12.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_hi())
                                         .child("Layouts"),
@@ -4102,7 +4110,7 @@ impl WaveApp {
                                                         cx.notify();
                                                     },
                                                 ))
-                                                .text_size(px(11.))
+                                                .text_size(ts(11.))
                                                 .text_color(text_mid())
                                                 .child("+ New"),
                                         )
@@ -4147,7 +4155,7 @@ impl WaveApp {
                                                             cx.notify();
                                                         },
                                                     ))
-                                                    .text_size(px(11.))
+                                                    .text_size(ts(11.))
                                                     .text_color(coral())
                                                     .child("Del"),
                                             )
@@ -4210,7 +4218,7 @@ impl WaveApp {
                                     .gap(px(8.))
                                     .child(
                                         div()
-                                            .text_size(px(16.))
+                                            .text_size(ts(16.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_hi())
                                             .child("Layout"),
@@ -4221,7 +4229,7 @@ impl WaveApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .text_color(text_lo())
                                     .child(if is_live {
                                         "Live preview · drag · arrows nudge"
@@ -4257,7 +4265,7 @@ impl WaveApp {
                                         this.state.save();
                                         cx.notify();
                                     }))
-                                    .text_size(px(11.5))
+                                    .text_size(ts(11.5))
                                     .text_color(if self.state.snap_grid > 0 {
                                         cyan()
                                     } else {
@@ -4382,14 +4390,14 @@ impl WaveApp {
                         .gap(px(1.))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(ts(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(text_hi())
                                 .child("Engine"),
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ts(11.5))
                                 .text_color(text_lo())
                                 .truncate()
                                 .child(if is_live {
@@ -4470,14 +4478,14 @@ impl WaveApp {
                             .gap(px(1.))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .text_color(if sel { text_hi() } else { text_mid() })
                                     .truncate()
                                     .child(d.name.clone()),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(ts(11.5))
                                     .text_color(text_lo())
                                     .truncate()
                                     .child(format!("{} LEDs", d.leds)),
@@ -4526,11 +4534,11 @@ impl WaveApp {
                 .child(
                     div()
                         .w(px(150.))
-                        .text_size(px(12.5))
+                        .text_size(ts(12.5))
                         .text_color(text_lo())
                         .child(k),
                 )
-                .child(div().text_size(px(12.5)).text_color(text_hi()).child(v))
+                .child(div().text_size(ts(12.5)).text_color(text_hi()).child(v))
                 .into_any_element()
         };
 
@@ -4557,7 +4565,7 @@ impl WaveApp {
                         div()
                             .px(px(8.))
                             .py(px(4.))
-                            .text_size(px(15.))
+                            .text_size(ts(15.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child("Performance"),
@@ -4589,7 +4597,7 @@ impl WaveApp {
                                     .gap(px(10.))
                                     .child(
                                         div()
-                                            .text_size(px(20.))
+                                            .text_size(ts(20.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_hi())
                                             .child(header_title),
@@ -4597,7 +4605,7 @@ impl WaveApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .text_color(text_lo())
                                     .child(header_sub),
                             ),
@@ -4647,7 +4655,7 @@ impl WaveApp {
                             .child(
                                 div()
                                     .mb(px(2.))
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_mid())
                                     .child("Runtime details"),
@@ -4683,14 +4691,14 @@ impl WaveApp {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(ts(12.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_mid())
                                             .child("Frame pacing & latency charts"),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(ts(12.))
                                             .text_color(text_lo())
                                             .child("Last 60 samples"),
                                     ),
@@ -4739,7 +4747,7 @@ impl WaveApp {
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_mid())
                                     .child("Buffer output"),
@@ -4775,7 +4783,7 @@ impl WaveApp {
                     .flex()
                     .flex_row()
                     .justify_between()
-                    .text_size(px(11.5))
+                    .text_size(ts(11.5))
                     .text_color(text_lo())
                     .child(title.into())
                     .child(max_label),
@@ -4794,7 +4802,7 @@ impl WaveApp {
                     .flex()
                     .flex_row()
                     .justify_between()
-                    .text_size(px(11.))
+                    .text_size(ts(11.))
                     .text_color(text_dim())
                     .child("60 samples")
                     .child("0"),
@@ -4833,14 +4841,14 @@ impl WaveApp {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child("See-through window"),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child("Left is solid and easiest to read; right shows your desktop"),
                     ),
@@ -4884,7 +4892,7 @@ impl WaveApp {
             .child(
                 div()
                     .w(px(40.))
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(text_mid())
                     .child(format!("{value}%")),
             )
@@ -4918,12 +4926,12 @@ impl WaveApp {
                         .gap(px(2.))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(ts(12.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(text_hi())
                                 .child(title),
                         )
-                        .child(div().text_size(px(12.)).text_color(text_lo()).child(desc)),
+                        .child(div().text_size(ts(12.)).text_color(text_lo()).child(desc)),
                 )
                 .child(
                     div()
@@ -4986,7 +4994,7 @@ impl WaveApp {
                             }
                             cx.notify();
                         }))
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(if on { cyan() } else { text_lo() })
                         .child(if on { "On" } else { "Off" }),
                 )
@@ -5013,14 +5021,14 @@ impl WaveApp {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child("HyperGlass (rf-glass)"),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child(glass_status),
                     ),
@@ -5053,7 +5061,7 @@ impl WaveApp {
                         this.state.save();
                         cx.notify();
                     }))
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(if self.state.hyperglass {
                         cyan()
                     } else {
@@ -5138,14 +5146,14 @@ impl WaveApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(18.))
+                            .text_size(ts(18.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child("Settings"),
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .text_color(text_lo())
                             .child("Wave RGB v0.1.0"),
                     ),
@@ -5200,14 +5208,14 @@ impl WaveApp {
                                     .gap(px(2.))
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(ts(12.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_hi())
                                             .child("Hardware conflict scan"),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(ts(12.))
                                             .text_color(if self.conflicts.is_empty() {
                                                 sage()
                                             } else {
@@ -5233,7 +5241,7 @@ impl WaveApp {
                                         this.runtime.send(Command::ScanConflicts);
                                         cx.notify();
                                     }))
-                                    .text_size(px(12.))
+                                    .text_size(ts(12.))
                                     .text_color(text_mid())
                                     .child("Rescan"),
                             ),
@@ -5252,12 +5260,12 @@ impl WaveApp {
                             .gap(px(4.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ts(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_hi())
                                     .child("Library & storage"),
                             )
-                            .child(div().text_size(px(12.)).text_color(text_lo()).child(
+                            .child(div().text_size(ts(12.)).text_color(text_lo()).child(
                                 "Config path: %LOCALAPPDATA%\\WaveOpen\\state.json & layouts.json",
                             )),
                     ),
@@ -5298,7 +5306,7 @@ impl WaveApp {
                 .child(dot(coral()))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ts(11.5))
                         .text_color(coral())
                         .truncate()
                         .child(format!("{err} (click to dismiss)")),
@@ -5320,7 +5328,7 @@ impl WaveApp {
                 .child(dot(amber()))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ts(11.5))
                         .text_color(amber())
                         .truncate()
                         .child(format!(
@@ -5334,7 +5342,7 @@ impl WaveApp {
                 .flex_row()
                 .items_center()
                 .gap(px(12.))
-                .text_size(px(11.5))
+                .text_size(ts(11.5))
                 .text_color(text_lo())
                 .child("v0.1.0")
                 .child(format!("{} devices", self.devices.len()))
@@ -5362,7 +5370,7 @@ impl WaveApp {
                     .flex_row()
                     .items_center()
                     .gap(px(10.))
-                    .text_size(px(11.5))
+                    .text_size(ts(11.5))
                     .text_color(text_lo())
                     .child(
                         div()
@@ -5388,6 +5396,18 @@ impl WaveApp {
 
 impl Render for WaveApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // RustyFiles' window material. HyperGlass draws its own behind a
+        // transparent window.
+        let material = match look::get(|l| Some(l.material.clone())).as_deref() {
+            Some("mica") => WindowBackgroundAppearance::MicaBackdrop,
+            Some("mica_alt") => WindowBackgroundAppearance::MicaAltBackdrop,
+            Some("acrylic") => WindowBackgroundAppearance::Blurred,
+            _ => WindowBackgroundAppearance::Transparent,
+        };
+        if self.material != material {
+            self.material = material;
+            window.set_background_appearance(material);
+        }
         self.animate_snow(cx);
         let titlebar = self.titlebar(window, cx);
         let rail = self.left_rail(cx);
@@ -5436,6 +5456,7 @@ impl Render for WaveApp {
             .size_full()
             .bg(canvas_bg())
             .text_color(text_hi())
+            .text_size(ts(16.))
             .font_family(
                 look::get(|l| (!l.font.is_empty()).then(|| l.font.clone().into()))
                     .unwrap_or_else(|| gpui::SharedString::from(".SystemUIFont")),
@@ -5499,7 +5520,7 @@ fn preview_strip(strip: Option<&Strip>) -> gpui::Div {
         return div()
             .w(px(PREVIEW_W))
             .flex_none()
-            .text_size(px(11.))
+            .text_size(ts(11.))
             .text_color(text_dim())
             .child("Not played yet");
     };

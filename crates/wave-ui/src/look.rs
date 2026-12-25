@@ -1,6 +1,6 @@
 //! RustyFiles' look (`look.json`), followed when Wave runs as one of its
-//! add-ons. Without the file Wave keeps its own themes.
-//! Text size and languages other than English are not followed.
+//! add-ons. Without the file Wave keeps its own themes. Wave is in English only,
+//! so the language is not read.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -18,6 +18,8 @@ pub struct Look {
     pub accent: String,
     pub font: String,
     pub material: String,
+    /// Percent of the usual text size.
+    pub text_percent: f32,
     pub glass: Option<Glass>,
     colors: HashMap<String, String>,
 }
@@ -79,6 +81,22 @@ pub fn get<T>(read: impl FnOnce(&Look) -> Option<T>) -> Option<T> {
         .and_then(read)
 }
 
+/// How much larger or smaller than usual text is.
+pub fn text_scale() -> f32 {
+    get(|l| (l.text_percent > 0.0).then(|| (l.text_percent / 100.0).clamp(0.5, 2.0))).unwrap_or(1.0)
+}
+
+/// Whether `--theme` on the command line asks for a light one. RustyFiles
+/// passes it, and it counts only until there is a `look.json`.
+pub fn light_argument(args: impl IntoIterator<Item = String>) -> Option<bool> {
+    let mut args = args.into_iter().skip_while(|a| a != "--theme").skip(1);
+    match args.next()?.as_str() {
+        "light" => Some(true),
+        "dark" | "black" => Some(false),
+        _ => None,
+    }
+}
+
 pub fn colour(name: &str) -> Option<Rgba> {
     get(|look| look.colour(name))
 }
@@ -122,6 +140,15 @@ pub fn reload() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_theme_argument_is_read_and_others_are_ignored() {
+        let args = |a: &[&str]| light_argument(a.iter().map(|s| s.to_string()));
+        assert_eq!(args(&["wave", "--theme", "light", "--lang", "tr"]), Some(true));
+        assert_eq!(args(&["wave", "--theme", "black"]), Some(false));
+        assert_eq!(args(&["wave", "--theme", "system"]), None);
+        assert_eq!(args(&["wave", "--hidden"]), None);
+    }
 
     #[test]
     fn a_look_file_reads_and_unknown_fields_are_ignored() {

@@ -128,7 +128,7 @@ pub(super) fn button(id: impl Into<SharedString>, label: impl Into<SharedString>
         .justify_center()
         .cursor(CursorStyle::PointingHand)
         .hover(|s| s.bg(row_hover()))
-        .text_size(px(12.5))
+        .text_size(ts(12.5))
         .text_color(text_hi())
         .child(label.into())
 }
@@ -164,7 +164,7 @@ fn effect_canvas(effect: StudioEffect, time: f32, cols: u16, rows: u16) -> gpui:
 pub(super) fn heading(label: &'static str) -> gpui::Div {
     div()
         .mt(px(8.))
-        .text_size(px(11.5))
+        .text_size(ts(11.5))
         .text_color(text_dim())
         .child(label)
 }
@@ -415,7 +415,7 @@ impl WaveApp {
             .max_w(px(700.))
             .child(
                 div()
-                    .text_size(px(18.))
+                    .text_size(ts(18.))
                     .text_color(text_hi())
                     .child("Describe your effect"),
             )
@@ -439,7 +439,7 @@ impl WaveApp {
                             .border_1()
                             .border_color(divider())
                             .cursor(CursorStyle::PointingHand)
-                            .text_size(px(12.5))
+                            .text_size(ts(12.5))
                             .text_color(text_hi())
                             .child(shown)
                             .when(typing, |d| d.border_color(cyan()))
@@ -457,14 +457,14 @@ impl WaveApp {
             .when(self.studio.wish.chars().count() >= WISH_LIMIT, |d| {
                 d.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(amber())
                         .child(format!("That is the longest it can be: {WISH_LIMIT} characters.")),
                 )
             })
-            .child(div().text_size(px(12.)).text_color(text_lo()).child(note))
+            .child(div().text_size(ts(12.)).text_color(text_lo()).child(note))
             .when_some(self.studio.ai_message.clone(), |d, message| {
-                d.child(div().text_size(px(12.)).text_color(amber()).child(message))
+                d.child(div().text_size(ts(12.)).text_color(amber()).child(message))
             })
     }
 
@@ -619,7 +619,7 @@ impl WaveApp {
             column = column
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(ts(11.))
                         .text_color(text_lo())
                         .child(label),
                 )
@@ -671,14 +671,14 @@ impl WaveApp {
                     .child(preview)
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(ts(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
                             .child(look.name),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(text_lo())
                             .child(look.description),
                     )
@@ -703,13 +703,13 @@ impl WaveApp {
             .child(
                 div()
                     .mt(px(10.))
-                    .text_size(px(18.))
+                    .text_size(ts(18.))
                     .text_color(text_hi())
                     .child("Or pick a look to start from"),
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(text_mid())
                     .child("It plays on your PC straight away. Then change anything you like."),
             )
@@ -878,7 +878,7 @@ impl WaveApp {
             .gap(px(14.))
             .child(
                 div()
-                    .text_size(px(18.))
+                    .text_size(ts(18.))
                     .text_color(text_hi())
                     .child(format!("Keep your changes to \"{name}\"?")),
             )
@@ -1021,7 +1021,7 @@ impl WaveApp {
                 .items_start()
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(ts(11.))
                         .text_color(text_lo())
                         .child(kind.description()),
                 )
@@ -1166,7 +1166,7 @@ impl WaveApp {
                         .child(picture.child(painted)),
                 ),
             )
-            .child(div().text_size(px(11.5)).text_color(text_lo()).child(
+            .child(div().text_size(ts(11.5)).text_color(text_lo()).child(
                 "This is your effect spread across the whole PC. Click the name to rename it.",
             ))
     }
@@ -1259,14 +1259,14 @@ impl WaveApp {
         let mut panel = panel
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(ts(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(text_hi())
                     .child(kind.label()),
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(text_lo())
                     .child(kind.description()),
             )
@@ -1348,7 +1348,7 @@ impl WaveApp {
                 .when(layer.reveal && !has_radar, |d| {
                     d.child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(ts(11.))
                             .text_color(amber())
                             .child("Add a Radar for this to work."),
                     )

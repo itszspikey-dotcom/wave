@@ -22,7 +22,7 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart("v")
           New-Item -ItemType Directory out | Out-Null
           Copy-Item target/release/wave-gui.exe out/wave.exe
-          Copy-Item LICENSE, README.md out
+          Copy-Item LICENSE, README.md, THIRD-PARTY-NOTICES.txt out
           $zip = "wave-$version-x64.zip"
           Compress-Archive out/* $zip
           "SHA-256: $((Get-FileHash $zip).Hash.ToLower())  size: $((Get-Item $zip).Length)" >> $env:GITHUB_STEP_SUMMARY

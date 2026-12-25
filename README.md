@@ -12,13 +12,22 @@ until you switch them on. Memory and most graphics cards need administrator
 rights, and memory also needs [PawnIO](https://pawnio.eu/). Close other
 lighting apps first.
 
-## As a RustyFiles add-on
+## Using it with RustyFiles
 
-Wave follows RustyFiles' theme, colours, font and HyperGlass from `look.json`.
-It does not follow its text size or language (English only). Its settings are in
-`%LOCALAPPDATA%\WaveOpen`. Starting with Windows is off unless you turn it on,
-and `--uninstall` removes that startup task. It uses the network only when you ask
-Studio to make an effect, to reach the AI service you set up.
+Wave runs on its own. It is also made to work as a
+[RustyFiles](https://github.com/gelenmedya/rustyfiles) add-on, following their
+[add-on rules](https://github.com/gelenmedya/rustyfiles/blob/main/docs/addons.md).
+It is **not in their list yet and has not been tried inside RustyFiles**.
+
+With RustyFiles' `look.json` present, Wave follows its theme, colours, accent,
+font, text size, window material and HyperGlass. Wave is in English only.
+
+## What it changes on your PC
+
+Settings are in `%LOCALAPPDATA%\WaveOpen`. Starting with Windows is off unless
+you turn it on; it is then a scheduled task named `Wave`, which `--uninstall`
+removes. It uses the network only when you ask Studio to make an effect, to
+reach the AI service you set up.
 
 ## Build
 
@@ -32,3 +41,4 @@ its authors. frugalRGB is AGPL-3.0-or-later and its
 PawnIO modules are LGPL-2.1-or-later. The vendored GPUI renderer is Apache-2.0 and
 `rf-glass` (from [RustyFiles](https://github.com/gelenmedya/rustyfiles)) is MIT.
 The interface takes its cues from [Argus](https://github.com/Ray-lea/Argus).
+The licences of everything Wave is built with are in `THIRD-PARTY-NOTICES.txt`.

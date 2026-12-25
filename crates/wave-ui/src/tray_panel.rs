@@ -4,6 +4,7 @@
 //! With HyperGlass on it gets the same glass as the main window. It closes when
 //! it loses focus or on Escape.
 
+use crate::theme::ts;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
@@ -186,7 +187,7 @@ impl Drop for TrayPanel {
 }
 
 fn section(label: &'static str) -> impl IntoElement {
-    div().text_size(px(11.)).text_color(text_dim()).child(label)
+    div().text_size(ts(11.)).text_color(text_dim()).child(label)
 }
 
 impl Render for TrayPanel {
@@ -208,7 +209,7 @@ impl Render for TrayPanel {
                     .flex()
                     .flex_col()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Wave RGB"))
-                    .child(div().text_size(px(12.)).text_color(text_lo()).child(status)),
+                    .child(div().text_size(ts(12.)).text_color(text_lo()).child(status)),
             );
 
         let now_name = s
@@ -224,7 +225,7 @@ impl Render for TrayPanel {
             .rounded(px(4.))
             .flex()
             .items_center()
-            .text_size(px(12.))
+            .text_size(ts(12.))
             .text_color(if can_toggle { cyan() } else { text_dim() })
             .bg(if can_toggle {
                 cyan_fill()
@@ -256,7 +257,7 @@ impl Render for TrayPanel {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(ts(11.))
                             .text_color(text_dim())
                             .child(if running {
                                 "NOW PLAYING"
@@ -285,7 +286,7 @@ impl Render for TrayPanel {
                     .h(px(28.))
                     .flex()
                     .items_center()
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(text_lo())
                     .child("Star effects in Wave to pin them here."),
             );
@@ -321,7 +322,7 @@ impl Render for TrayPanel {
                             .child(title.clone()),
                     )
                     .when(active, |d| {
-                        d.child(div().text_size(px(11.)).text_color(cyan()).child("●"))
+                        d.child(div().text_size(ts(11.)).text_color(cyan()).child("●"))
                     }),
             );
         }
@@ -435,7 +436,7 @@ impl Render for TrayPanel {
                     } else {
                         rgba(0x00000000)
                     })
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(if active { text_hi() } else { text_lo() })
                     .hover(|h| h.bg(row_hover()))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -508,7 +509,7 @@ impl Render for TrayPanel {
             .border_1()
             .border_color(border_strong())
             .text_color(text_hi())
-            .text_size(px(12.))
+            .text_size(ts(12.))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {

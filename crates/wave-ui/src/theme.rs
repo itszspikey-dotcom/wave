@@ -41,6 +41,11 @@ pub fn set_light(light: bool) {
 // Surfaces
 // ---------------------------------------------------------------------------
 
+/// A text size, scaled the way RustyFiles' setting asks.
+pub fn ts(size: f32) -> Pixels {
+    px(size * look::text_scale())
+}
+
 /// The top bar, page list and status bar.
 pub fn chrome_bg() -> Rgba {
     side_bg()
@@ -97,9 +102,9 @@ pub fn panel_bg() -> Rgba {
 /// Laid under the whole window. `see_through` of 100 leaves it clear.
 pub fn backing(see_through: u8) -> Rgba {
     if let Some(window) = look::colour("window") {
-        // Only glass has something of its own to show through.
-        let glass = look::get(|l| Some(l.material == "glass")).unwrap_or(false);
-        return if glass { window } else { Rgba { a: 1.0, ..window } };
+        // A solid window has nothing behind it to show.
+        let solid = look::get(|l| Some(l.material == "solid")).unwrap_or(false);
+        return if solid { Rgba { a: 1.0, ..window } } else { window };
     }
     let mut colour = if is_christmas() {
         rgb(if is_light() { 0xE6F4FF } else { 0x0C1826 })
@@ -857,7 +862,7 @@ pub fn inline_tag(label: impl Into<SharedString>, fg: Rgba) -> AnyElement {
         .bg(bg_col)
         .border_1()
         .border_color(bdr)
-        .text_size(px(11.))
+        .text_size(ts(11.))
         .text_color(fg)
         .child(label.into())
         .into_any_element()
@@ -881,7 +886,7 @@ pub fn keycap(label: impl Into<SharedString>) -> AnyElement {
         .bg(bg_col)
         .border_1()
         .border_color(bdr)
-        .text_size(px(11.))
+        .text_size(ts(11.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(text_lo())
         .child(label.into())
