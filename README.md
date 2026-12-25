@@ -17,7 +17,7 @@ lighting apps first.
 Wave runs on its own. It is also made to work as a
 [RustyFiles](https://github.com/gelenmedya/rustyfiles) add-on, following their
 [add-on rules](https://github.com/gelenmedya/rustyfiles/blob/main/docs/addons.md).
-It is **not in their list yet and has not been tried inside RustyFiles**.
+It is **not in their list yet**.
 
 With RustyFiles' `look.json` present, Wave follows its theme, colours, accent,
 font, text size, window material and HyperGlass. Wave is in English only.

@@ -16,9 +16,9 @@ use windows_sys::Win32::UI::Shell::{
     NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, IsWindowVisible,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, IsIconic, IsWindowVisible,
     GetCursorPos, GetForegroundWindow, GetSystemMetrics, LoadImageW, PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, ShowWindow,
-    TranslateMessage, IMAGE_ICON, LR_DEFAULTCOLOR, MSG, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_SHOW, WM_APP, WM_LBUTTONDBLCLK,
+    TranslateMessage, IMAGE_ICON, LR_DEFAULTCOLOR, MSG, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_SHOW, SW_RESTORE, WM_APP, WM_LBUTTONDBLCLK,
     WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND,
     WM_POWERBROADCAST,
 };
@@ -181,7 +181,8 @@ pub fn main_window_visible() -> bool {
 pub fn show_main_window() {
     if let Some(h) = main_window() {
         unsafe {
-            ShowWindow(h, SW_SHOW);
+            // SW_SHOW leaves a minimised window where it is.
+            ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOW });
             SetForegroundWindow(h);
         }
     }

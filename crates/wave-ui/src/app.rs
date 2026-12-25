@@ -40,7 +40,7 @@ use crate::theme::{
     canvas_veil, chrome_bg, coral, coral_hover, cta_text, cyan, cyan_fill, cyan_hover, divider,
     divider_subtle, dot, glass_backdrop, grid_major, grid_minor, icon_chip, icon_grid, icon_layout,
     icon_pulse, icon_settings, inline_tag, input_bg, is_light, keycap, lavender, lavender_fill,
-    accent, accent_wash, set_christmas, snowfall, follow_accent, glow_ribbon, led_ribbon, panel_bg, row_active, row_hover, row_selected, sage, search_icon, side_bg,
+    accent, accent_wash, set_christmas, is_christmas, snowfall, follow_accent, glow_ribbon, led_ribbon, panel_bg, row_active, row_hover, row_selected, sage, search_icon, side_bg,
     set_light, text_dim, text_hi, text_lo, text_mid, to_gpui_rgb, wave_mark,
 };
 use crate::tray::{self, Tray, TrayCmd, TrayMenu};
@@ -877,7 +877,7 @@ impl WaveApp {
 
     /// Redraws for the snow, only while it can be seen.
     fn animate_snow(&mut self, cx: &mut Context<Self>) {
-        if !self.state.christmas || self.snow_task.is_some() {
+        if !is_christmas() || self.snow_task.is_some() {
             return;
         }
         self.snow_task = Some(cx.spawn(async move |this, cx| loop {
@@ -888,7 +888,7 @@ impl WaveApp {
                 .timer(Duration::from_millis(if slow { 200 } else { 66 }))
                 .await;
             let going = this.update(cx, |app, cx| {
-                if !app.state.christmas {
+                if !is_christmas() {
                     app.snow_task = None;
                     return false;
                 }
@@ -5406,6 +5406,9 @@ impl Render for WaveApp {
         };
         if self.material != material {
             self.material = material;
+            // GPUI keeps the old transparency when switching to Mica, which
+            // would show the windows behind: clear it first.
+            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
             window.set_background_appearance(material);
         }
         self.animate_snow(cx);
@@ -5489,7 +5492,7 @@ impl Render for WaveApp {
                     )
                     .child(status),
             )
-            .when(self.state.christmas, |el| {
+            .when(is_christmas(), |el| {
                 el.child(
                     div()
                         .absolute()
