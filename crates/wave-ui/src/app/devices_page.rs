@@ -602,23 +602,6 @@ impl WaveApp {
             // Carried rows leave their gap behind.
             .when(carried, |row| row.opacity(0.))
             .on_drag(dragged, |drag, _, _, cx| cx.new(|_| LiftedRow(drag.clone())))
-            .on_drag_move(cx.listener(
-                move |this, e: &gpui::DragMoveEvent<DraggedDevice>, _w, cx| {
-                    let drag = e.drag(cx).clone();
-                    drag.width.set(f32::from(e.bounds.size.width));
-                    let here = (over_key.clone(), over_id.clone());
-                    if this.dragging.is_none() {
-                        this.dragging = Some((drag.port.clone(), drag.id.clone()));
-                        cx.notify();
-                    }
-                    if !this.move_pending
-                        && e.bounds.contains(&e.event.position)
-                        && this.dragging.as_ref() != Some(&here)
-                    {
-                        this.move_dragged(&drag, &here.0, Some(&here.1), max, cx);
-                    }
-                },
-            ))
             .child(grip())
             .child(icon_shape(device.shape, text_lo()))
             .child(
@@ -661,7 +644,7 @@ impl WaveApp {
             .rounded(px(6.))
             .when(carried, |slot| slot.bg(cyan_fill()))
             .child(row);
-        match self.slides.get(&(key.clone(), id.clone())) {
+        let shown = match self.slides.get(&(key.clone(), id.clone())) {
             Some(&places) if !carried => slot
                 .with_animation(
                     SharedString::from(format!("slide-{key}-{id}-{}", self.slide_round)),
@@ -671,7 +654,30 @@ impl WaveApp {
                 )
                 .into_any_element(),
             _ => slot.into_any_element(),
-        }
+        };
+        // Where the pointer is gets judged by the row's resting place, which the
+        // slide does not move; a row still sliding would otherwise swap back.
+        div()
+            .w_full()
+            .on_drag_move(cx.listener(
+                move |this, e: &gpui::DragMoveEvent<DraggedDevice>, _w, cx| {
+                    let drag = e.drag(cx).clone();
+                    drag.width.set(f32::from(e.bounds.size.width));
+                    let here = (over_key.clone(), over_id.clone());
+                    if this.dragging.is_none() {
+                        this.dragging = Some((drag.port.clone(), drag.id.clone()));
+                        cx.notify();
+                    }
+                    if !this.move_pending
+                        && e.bounds.contains(&e.event.position)
+                        && this.dragging.as_ref() != Some(&here)
+                    {
+                        this.move_dragged(&drag, &here.0, Some(&here.1), max, cx);
+                    }
+                },
+            ))
+            .child(shown)
+            .into_any_element()
     }
 
     /// A channel with something on it.
