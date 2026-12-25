@@ -1,0 +1,220 @@
+//! Motherboards, memory and graphics cards driven by `frugalrgb-core`
+//! (AGPL-3.0, https://github.com/liuwang97/frugalRGB).
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use frugalrgb_core::{Controller, Mode, ZoneWrite};
+use wave_core::{ChannelDescriptor, DeviceDescriptor, Rgb};
+
+use crate::drivers::{DeviceDriver, DiscoveredDevice, DriverKind, Transport};
+
+type Shared = Arc<Mutex<Box<dyn Controller>>>;
+
+/// What the last scan found. A driver that is reopened, for example after
+/// sleep, takes the same controller again.
+static FOUND: Mutex<BTreeMap<String, Shared>> = Mutex::new(BTreeMap::new());
+
+/// The zones to colour one by one: the real ones, or the "all" zone of a
+/// device that has no other. A motherboard keeps its "all" zone too, first,
+/// as some have lights that no single zone reaches; the others then paint
+/// over it.
+fn zones(controller: &dyn Controller) -> Vec<(u8, String)> {
+    let all = controller.zones();
+    let name = controller.name();
+    let board = !name.contains("DRAM") && !name.contains("DDR") && !name.contains("GPU");
+    let keep_all = board || all.iter().all(|z| z.is_all);
+    all.iter()
+        .filter(|z| keep_all || !z.is_all)
+        .map(|z| (z.id, z.name.clone()))
+        .collect()
+}
+
+fn describe(key: &str, controller: &dyn Controller) -> DiscoveredDevice {
+    let name = controller.name().to_string();
+    let kind = if name.contains("DRAM") || name.contains("DDR") {
+        "ram"
+    } else if name.contains("GPU") || name.contains("RTX") {
+        "gpu"
+    } else {
+        "motherboard"
+    };
+    DiscoveredDevice {
+        transport: Transport::Frugal { key: key.into() },
+        kind: DriverKind::Frugal,
+        descriptor: DeviceDescriptor {
+            key: key.into(),
+            name,
+            kind: kind.into(),
+            channels: zones(controller)
+                .into_iter()
+                .map(|(_, name)| ChannelDescriptor { name, leds: 1 })
+                .collect(),
+        },
+    }
+}
+
+/// Scans for hardware. Nothing is lit until a device is switched on.
+pub fn discover() -> Vec<DiscoveredDevice> {
+    let mut found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    // Let go of the old handles before opening the devices again.
+    found.clear();
+    let mut devices = Vec::new();
+    for controller in frugalrgb_core::detect::detect_all() {
+        let name = controller.name().to_string();
+        let mut key = format!("frugal:{name}");
+        let mut n = 2;
+        while found.contains_key(&key) {
+            key = format!("frugal:{name} {n}");
+            n += 1;
+        }
+        devices.push(describe(&key, controller.as_ref()));
+        found.insert(key, Arc::new(Mutex::new(controller)));
+    }
+    devices
+}
+
+pub struct FrugalDriver {
+    descriptor: DeviceDescriptor,
+    controller: Shared,
+    zones: Vec<u8>,
+    last: Vec<Rgb>,
+}
+
+impl FrugalDriver {
+    pub fn open(d: &DiscoveredDevice) -> Result<Self, String> {
+        let controller = FOUND
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&d.descriptor.key)
+            .cloned()
+            .ok_or_else(|| "device is gone; scan again".to_string())?;
+        Ok(Self::new(d.descriptor.clone(), controller))
+    }
+
+    fn new(descriptor: DeviceDescriptor, controller: Shared) -> Self {
+        let zones = zones(controller.lock().unwrap_or_else(PoisonError::into_inner).as_ref())
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        Self {
+            descriptor,
+            controller,
+            zones,
+            last: Vec::new(),
+        }
+    }
+
+    fn write(&self, writes: &[ZoneWrite]) -> Result<(), String> {
+        self.controller
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .write_zones(writes)
+            .map_err(|e| e.to_string())
+    }
+}
+
+impl DeviceDriver for FrugalDriver {
+    fn descriptor(&self) -> &DeviceDescriptor {
+        &self.descriptor
+    }
+
+    fn init(&mut self) -> Result<(), String> {
+        self.last.clear();
+        self.controller
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .set_mode(Mode::Static, 0)
+            .map_err(|e| e.to_string())
+    }
+
+    fn write_frame(&mut self, colors: &[Rgb]) -> Result<(), String> {
+        if colors == self.last.as_slice() {
+            return Ok(());
+        }
+        let writes: Vec<ZoneWrite> = self
+            .zones
+            .iter()
+            .zip(colors)
+            .map(|(&zone, c)| ZoneWrite::lit(zone, [c.r, c.g, c.b]))
+            .collect();
+        self.write(&writes)?;
+        self.last = colors.to_vec();
+        Ok(())
+    }
+
+    fn shutdown(&mut self) {
+        let dark: Vec<ZoneWrite> = self.zones.iter().map(|&z| ZoneWrite::off(z)).collect();
+        let _ = self.write(&dark);
+    }
+
+    // Memory and board buses are slow.
+    fn min_frame_interval(&self) -> Duration {
+        Duration::from_millis(66)
+    }
+
+    fn low_cpu_interval(&self) -> Duration {
+        Duration::from_millis(250)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frugalrgb_core::{Correction, Zone};
+
+    struct Fake {
+        zones: Vec<Zone>,
+        sent: Arc<Mutex<Vec<ZoneWrite>>>,
+    }
+
+    impl Controller for Fake {
+        fn name(&self) -> &str {
+            "Fake DDR5"
+        }
+        fn zones(&self) -> &[Zone] {
+            &self.zones
+        }
+        fn supported_modes(&self) -> &'static [Mode] {
+            &[Mode::Static]
+        }
+        fn hardware_animates(&self, _: Mode) -> bool {
+            false
+        }
+        fn set_correction(&mut self, _: Correction) {}
+        fn set_mode(&mut self, _: Mode, _: u8) -> frugalrgb_core::Result<()> {
+            Ok(())
+        }
+        fn write_zones(&mut self, zones: &[ZoneWrite]) -> frugalrgb_core::Result<()> {
+            self.sent.lock().unwrap().extend_from_slice(zones);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn each_real_zone_gets_its_own_colour_and_goes_dark_on_exit() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let fake: Box<dyn Controller> = Box::new(Fake {
+            zones: vec![Zone::all(0, "All"), Zone::new(1, "A"), Zone::new(2, "B")],
+            sent: sent.clone(),
+        });
+        let device = describe("frugal:x", fake.as_ref());
+        assert_eq!(device.descriptor.kind, "ram");
+        assert_eq!(device.descriptor.channels.len(), 2);
+        let mut driver = FrugalDriver::new(device.descriptor, Arc::new(Mutex::new(fake)));
+        let (red, blue) = (Rgb::new(255, 0, 0), Rgb::new(0, 0, 255));
+        driver.write_frame(&[red, blue]).unwrap();
+        driver.write_frame(&[red, blue]).unwrap();
+        driver.shutdown();
+        assert_eq!(
+            *sent.lock().unwrap(),
+            [
+                ZoneWrite::lit(1, [255, 0, 0]),
+                ZoneWrite::lit(2, [0, 0, 255]),
+                ZoneWrite::off(1),
+                ZoneWrite::off(2),
+            ]
+        );
+    }
+}

@@ -1,0 +1,34 @@
+# Builds the add-on zip from a vX.Y.Z tag and attaches it to that release.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p wave-ui
+      - name: Zip
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target/release/wave-gui.exe out/wave.exe
+          Copy-Item LICENSE, README.md out
+          $zip = "wave-$version-x64.zip"
+          Compress-Archive out/* $zip
+          "SHA-256: $((Get-FileHash $zip).Hash.ToLower())  size: $((Get-Item $zip).Length)" >> $env:GITHUB_STEP_SUMMARY
+          "ZIP=$zip" >> $env:GITHUB_ENV
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" $env:ZIP --verify-tag --generate-notes

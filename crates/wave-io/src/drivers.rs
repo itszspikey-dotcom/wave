@@ -1,0 +1,91 @@
+//! Device drivers and discovery.
+//!
+//! Motherboards, memory and graphics cards through `frugalrgb-core`.
+
+use std::time::Duration;
+
+use wave_core::{DeviceDescriptor, Rgb};
+
+use crate::hid::HidDeviceInfo;
+
+/// A driver consumes exactly `descriptor.channels` worth of colors (one `Rgb`
+/// per LED, channels concatenated in descriptor order).
+pub trait DeviceDriver: Send {
+    fn descriptor(&self) -> &DeviceDescriptor;
+    fn init(&mut self) -> Result<(), String>;
+    fn write_frame(&mut self, colors: &[Rgb]) -> Result<(), String>;
+    /// Called once when the writer thread stops (clean exit, Ctrl+C, ...).
+    fn shutdown(&mut self);
+    /// Shortest time between two frame writes. Buses whose writes cost CPU
+    /// time set this; newer frames replace older ones
+    /// while the writer waits.
+    fn min_frame_interval(&self) -> Duration {
+        Duration::ZERO
+    }
+    /// The same limit in Low CPU mode.
+    fn low_cpu_interval(&self) -> Duration {
+        self.min_frame_interval()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriverKind {
+    /// Driven by `frugalrgb-core`.
+    Frugal,
+}
+
+impl DriverKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            DriverKind::Frugal => "frugal",
+        }
+    }
+}
+
+/// How a discovered device is reached.
+#[derive(Clone, Debug)]
+pub enum Transport {
+    /// HID collection.
+    Hid(HidDeviceInfo),
+    /// A device held by the `frugal` scan.
+    Frugal { key: String },
+}
+
+/// A device that matches a driver we know how to talk to.
+#[derive(Clone, Debug)]
+pub struct DiscoveredDevice {
+    pub transport: Transport,
+    pub kind: DriverKind,
+    pub descriptor: DeviceDescriptor,
+}
+
+impl DiscoveredDevice {
+    pub fn source(&self) -> String {
+        match &self.transport {
+            Transport::Hid(h) => h.short_id(),
+            Transport::Frugal { .. } => "frugalRGB".into(),
+        }
+    }
+}
+
+/// Devices that stay off until the user switches them on. Switching one off
+/// releases it.
+pub fn opt_in(key: &str) -> bool {
+    // Lightly tested hardware support waits for the user too.
+    key.starts_with("frugal:")
+}
+
+pub fn total_leds(d: &DeviceDescriptor) -> usize {
+    d.channels.iter().map(|c| c.leds).sum()
+}
+
+/// Devices driven over USB or a system bus. The `frugal` scan lists its own.
+pub fn discover() -> Vec<DiscoveredDevice> {
+    Vec::new()
+}
+
+pub fn open_driver(d: &DiscoveredDevice) -> Result<Box<dyn DeviceDriver>, String> {
+    match d.kind {
+        DriverKind::Frugal => Ok(Box::new(crate::frugal::FrugalDriver::open(d)?)),
+    }
+}
