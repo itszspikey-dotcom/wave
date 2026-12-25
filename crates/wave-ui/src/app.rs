@@ -240,6 +240,15 @@ pub struct WaveApp {
     type_focus: FocusHandle,
     /// The name or LED count being typed on the Devices page.
     typing: Option<Typing>,
+    /// Where the fan or strip being dragged is now: port and id.
+    dragging: Option<(String, String)>,
+    /// Rows that just made room, and how many places each went down (or up, if
+    /// negative), for the slide into place.
+    slides: std::collections::HashMap<(String, String), f32>,
+    /// Counts the moves, so each one slides afresh.
+    slide_round: u64,
+    /// A move is waiting to be drawn; the rows on screen are out of date.
+    move_pending: bool,
     /// The channel that something is being added to on the Devices page.
     adding: Option<String>,
     adding_controller: bool,
@@ -378,6 +387,10 @@ impl WaveApp {
             picker_focus,
             type_focus,
             typing: None,
+            dragging: None,
+            slides: Default::default(),
+            slide_round: 0,
+            move_pending: false,
             adding: None,
             adding_controller: false,
             selected_comp: None,

@@ -5,6 +5,8 @@ use std::ops::Range;
 
 use wave_io::drivers::Spot;
 
+use gpui::AnimationExt as _;
+
 use super::*;
 use crate::theme::{chevron, icon_port, icon_shape, usage_bar};
 
@@ -19,30 +21,94 @@ const KINDS: [(&str, usize, PlacementShape); 4] = [
 /// Widest the cards get, so a row's name and buttons stay near each other.
 const CARDS_W: f32 = 1100.;
 
+/// Height of a fan's or strip's row.
+const ROW_H: f32 = 34.;
+
 /// A fan or strip being dragged.
 #[derive(Clone)]
 struct DraggedDevice {
+    /// Where the drag started.
     port: String,
     id: String,
     name: String,
+    leds: usize,
+    shape: PlacementShape,
+    can_flash: bool,
+    /// The width of its row, read off the screen once the drag is under way.
+    width: std::rc::Rc<std::cell::Cell<f32>>,
 }
 
-/// What follows the pointer while dragging.
-struct DragLabel(String);
+/// The row as it looks while it is carried. GPUI keeps it where it was grabbed.
+struct LiftedRow(DraggedDevice);
 
-impl Render for DragLabel {
+impl Render for LiftedRow {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let d = &self.0;
+        let step = |label: &'static str| div().w(px(30.)).flex().justify_center().child(label);
+        let width = d.width.get();
         div()
-            .px(px(10.))
-            .py(px(5.))
+            .w(px(if width > 0. { width } else { 520. }))
+            .h(px(ROW_H))
             .rounded(px(6.))
             .bg(panel_bg())
             .border_1()
             .border_color(cyan())
-            .text_size(px(12.))
-            .text_color(text_hi())
-            .child(self.0.clone())
+            .shadow_lg()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(grip())
+            .child(icon_shape(d.shape, cyan()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .px(px(6.))
+                    .truncate()
+                    .text_size(px(12.5))
+                    .text_color(text_hi())
+                    .child(d.name.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(24.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(divider())
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.5))
+                    .text_color(text_lo())
+                    .child(step("-10"))
+                    .child(step("-1"))
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex()
+                            .justify_center()
+                            .text_color(text_hi())
+                            .child(format!("{} LEDs", d.leds)),
+                    )
+                    .child(step("+1"))
+                    .child(step("+10")),
+            )
+            .when(d.can_flash, |row| {
+                row.child(flash_button("lifted-flash".to_string(), true))
+            })
+            .child(remove_button("lifted-remove".to_string()).child("Remove"))
     }
+}
+
+/// The mark that shows a row can be dragged.
+fn grip() -> gpui::Div {
+    div()
+        .flex_none()
+        .pl(px(4.))
+        .cursor(CursorStyle::OpenHand)
+        .text_size(px(13.))
+        .text_color(text_dim())
+        .child("\u{2630}")
 }
 
 /// A channel something can be plugged into, as the page shows it.
@@ -224,22 +290,74 @@ impl WaveApp {
         cx.notify();
     }
 
-    /// Makes `target` take a dragged device: into the place of `onto`, or at
-    /// the end of the channel.
+    /// Where the dragged device is now.
+    fn drag_source(&self, drag: &DraggedDevice) -> (String, String) {
+        self.dragging
+            .clone()
+            .unwrap_or_else(|| (drag.port.clone(), drag.id.clone()))
+    }
+
+    /// Moves the dragged device into the place of `onto` on a port, or to its
+    /// end, and notes which rows have to slide to their new places.
+    fn move_dragged(
+        &mut self,
+        drag: &DraggedDevice,
+        to: &str,
+        onto: Option<&str>,
+        max: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let (from, id) = self.drag_source(drag);
+        let places = |cfg: &LayoutConfig| -> Vec<((String, String), usize)> {
+            let mut ports = vec![from.as_str(), to];
+            ports.dedup();
+            ports
+                .into_iter()
+                .flat_map(|port| {
+                    cfg.port_devices(port)
+                        .iter()
+                        .enumerate()
+                        .map(move |(i, c)| ((port.to_string(), c.id.clone()), i))
+                })
+                .collect()
+        };
+        // Tried on a copy first: a full channel takes nothing.
+        let mut trial = self.layout_cfg.clone();
+        let Some(new_id) = trial.move_port_device(&from, &id, to, onto, max) else {
+            return;
+        };
+        let before: std::collections::HashMap<_, _> = places(&self.layout_cfg).into_iter().collect();
+        self.slides = places(&trial)
+            .into_iter()
+            .filter_map(|(row, now)| {
+                let was = *before.get(&row)?;
+                (was != now).then(|| (row, was as f32 - now as f32))
+            })
+            .collect();
+        self.slide_round += 1;
+        self.move_pending = true;
+        self.dragging = Some((to.to_string(), new_id));
+        self.change_ports(cx, |cfg| {
+            cfg.move_port_device(&from, &id, to, onto, max);
+        });
+        cx.notify();
+    }
+
+    /// Makes a channel's header or empty tile take a dragged device at its end.
     fn drop_zone(
         &self,
         target: gpui::Stateful<gpui::Div>,
         port: &Port,
-        onto: Option<String>,
         cx: &Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let (key, max) = (port.item.config_key.clone(), port.item.max_leds);
         target
             .drag_over::<DraggedDevice>(|style, _, _, _| style.bg(cyan_fill()))
             .on_drop(cx.listener(move |this, drag: &DraggedDevice, _w, cx| {
-                this.change_ports(cx, |cfg| {
-                    cfg.move_port_device(&drag.port, &drag.id, &key, onto.as_deref(), max)
-                });
+                // Already there if it was carried over this channel's rows.
+                if this.drag_source(drag).0 != key {
+                    this.move_dragged(drag, &key, None, max, cx);
+                }
             }))
     }
 
@@ -463,25 +581,45 @@ impl WaveApp {
             port: key.clone(),
             id: id.clone(),
             name: device.name.clone(),
+            leds: device.leds,
+            shape: device.shape,
+            can_flash,
+            width: Default::default(),
         };
+        let carried = self
+            .dragging
+            .as_ref()
+            .is_some_and(|(k, i)| k == key && i == id);
+        let (over_key, over_id) = (key.clone(), id.clone());
         let row = div()
             .id(SharedString::from(format!("row-{key}-{id}")))
             .w_full()
-            .h(px(34.))
+            .h(px(ROW_H))
             .rounded(px(6.))
             .flex()
             .items_center()
             .gap(px(8.))
-            .on_drag(dragged, |drag, _, _, cx| cx.new(|_| DragLabel(drag.name.clone())))
-            .child(
-                // The grip that shows a row can be dragged.
-                div()
-                    .flex_none()
-                    .cursor(CursorStyle::OpenHand)
-                    .text_size(px(13.))
-                    .text_color(text_dim())
-                    .child("\u{2630}"),
-            )
+            // Carried rows leave their gap behind.
+            .when(carried, |row| row.opacity(0.))
+            .on_drag(dragged, |drag, _, _, cx| cx.new(|_| LiftedRow(drag.clone())))
+            .on_drag_move(cx.listener(
+                move |this, e: &gpui::DragMoveEvent<DraggedDevice>, _w, cx| {
+                    let drag = e.drag(cx).clone();
+                    drag.width.set(f32::from(e.bounds.size.width));
+                    let here = (over_key.clone(), over_id.clone());
+                    if this.dragging.is_none() {
+                        this.dragging = Some((drag.port.clone(), drag.id.clone()));
+                        cx.notify();
+                    }
+                    if !this.move_pending
+                        && e.bounds.contains(&e.event.position)
+                        && this.dragging.as_ref() != Some(&here)
+                    {
+                        this.move_dragged(&drag, &here.0, Some(&here.1), max, cx);
+                    }
+                },
+            ))
+            .child(grip())
             .child(icon_shape(device.shape, text_lo()))
             .child(
                 div()
@@ -516,8 +654,24 @@ impl WaveApp {
                         this.change_ports(cx, |cfg| cfg.remove_port_device(&gone_key, &gone_id));
                     })),
             );
-        self.drop_zone(row, port, Some(id.clone()), cx)
-            .into_any_element()
+        // The gap a carried row leaves, and the slide of rows making room.
+        let slot = div()
+            .w_full()
+            .relative()
+            .rounded(px(6.))
+            .when(carried, |slot| slot.bg(cyan_fill()))
+            .child(row);
+        match self.slides.get(&(key.clone(), id.clone())) {
+            Some(&places) if !carried => slot
+                .with_animation(
+                    SharedString::from(format!("slide-{key}-{id}-{}", self.slide_round)),
+                    gpui::Animation::new(std::time::Duration::from_millis(160))
+                        .with_easing(gpui::ease_out_quint()),
+                    move |slot, t| slot.top(px(places * ROW_H * (1. - t))),
+                )
+                .into_any_element(),
+            _ => slot.into_any_element(),
+        }
     }
 
     /// A channel with something on it.
@@ -599,7 +753,7 @@ impl WaveApp {
                 ))
             })
             .child(self.add_button(key, cx));
-        let head = self.drop_zone(head, port, None, cx);
+        let head = self.drop_zone(head, port, cx);
         div()
             .w_full()
             .rounded(px(8.))
@@ -679,7 +833,7 @@ impl WaveApp {
                     ))
                 })
                 .child(self.add_button(key, cx));
-            self.drop_zone(tile, port, None, cx)
+            self.drop_zone(tile, port, cx)
         });
         Some(
             div()
@@ -1034,6 +1188,11 @@ impl WaveApp {
 
     pub(super) fn devices_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let typing = self.type_focus.is_focused(window);
+        self.move_pending = false;
+        if !cx.has_active_drag() {
+            self.dragging = None;
+            self.slides.clear();
+        }
         let cards: Vec<AnyElement> = self
             .devices
             .iter()

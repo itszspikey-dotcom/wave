@@ -292,21 +292,24 @@ impl LayoutConfig {
 
     /// Moves an added device into the place of `onto` on port `to`, or to the
     /// end of that port's chain. Nothing moves if `to` has no room for it, up
-    /// to `max` LEDs.
-    pub fn move_port_device(&mut self, from: &str, id: &str, to: &str, onto: Option<&str>, max: usize) {
+    /// to `max` LEDs. Returns the id it has on `to` if it moved.
+    pub fn move_port_device(
+        &mut self,
+        from: &str,
+        id: &str,
+        to: &str,
+        onto: Option<&str>,
+        max: usize,
+    ) -> Option<String> {
         let index = |list: &[ComponentPlacement], id: &str| list.iter().position(|c| c.id == id);
-        let Some(at) = index(self.port_devices(from), id) else {
-            return;
-        };
+        let at = index(self.port_devices(from), id)?;
         let leds = self.port_devices(from)[at].leds;
         let used: usize = self.port_devices(to).iter().map(|c| c.leds).sum();
         if from != to && used + leds > max {
-            return;
+            return None;
         }
         let target = onto.and_then(|onto| index(self.port_devices(to), onto));
-        let Some(source) = self.components.get_mut(from) else {
-            return;
-        };
+        let source = self.components.get_mut(from)?;
         let mut moved = source.remove(at);
         if source.is_empty() {
             self.components.remove(from);
@@ -322,7 +325,9 @@ impl LayoutConfig {
             moved.id = format!("added-{n}");
         }
         let end = list.len();
+        let id = moved.id.clone();
         list.insert(target.unwrap_or(end).min(end), moved);
+        Some(id)
     }
 
     /// Renames an added device. A blank name is not taken.
