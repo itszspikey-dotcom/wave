@@ -142,6 +142,8 @@ pub enum Event {
         channels: Vec<ChannelItem>,
     },
     Running(Option<RunningInfo>),
+    /// Ports changed length while running.
+    PortsResized(Vec<ChannelItem>),
     Stats(Stats),
     Preview(Option<PreviewFrame>),
     Conflicts(Vec<String>),
@@ -625,11 +627,6 @@ fn runtime_main(
                     // A port that changed length needs its driver restarted.
                     let mut fitted = descriptors.clone();
                     layout_cfg.fit_ports(&mut fitted);
-                    let sizes = |list: &[DeviceDescriptor]| -> Vec<usize> {
-                        list.iter()
-                            .flat_map(|d| d.channels.iter().map(|c| c.leds))
-                            .collect()
-                    };
                     if sizes(&fitted) != sizes(&descriptors) {
                         pending = Some(Command::Rescan);
                         continue;
@@ -655,23 +652,26 @@ fn runtime_main(
                         let _ = ev_tx.send(Event::Error(format!("layout: {e}")));
                     }
                     layout_cfg = store.active_config();
-                    // A port that changed length needs its driver restarted.
-                    let mut fitted = descriptors.clone();
-                    layout_cfg.fit_ports(&mut fitted);
-                    let sizes = |list: &[DeviceDescriptor]| -> Vec<usize> {
-                        list.iter()
-                            .flat_map(|d| d.channels.iter().map(|c| c.leds))
-                            .collect()
-                    };
-                    if sizes(&fitted) != sizes(&descriptors) {
-                        pending = Some(Command::Rescan);
-                        continue;
-                    }
+                    // Ports take their new lengths while everything keeps running.
+                    let before = sizes(&descriptors);
+                    layout_cfg.fit_ports(&mut descriptors);
                     layout = Layout::build_with_config(&descriptors, &layout_cfg);
                     points = layout.points.clone();
                     brightness = layout_cfg.per_led_brightness(&descriptors);
-                    if let Some(prev) = last_cmd.clone() {
-                        pending = Some(prev);
+                    if sizes(&descriptors) != before {
+                        led_count = layout.total_leds();
+                        black = vec![Rgb::BLACK; led_count];
+                        if let Some(m) = &mut manager {
+                            m.resize(&descriptors, &layout);
+                            if session.is_none() {
+                                m.dispatch(&black);
+                            }
+                        }
+                        let _ = ev_tx.send(Event::PortsResized(build_channel_items(&descriptors)));
+                    }
+                    if let Some(s) = session.as_mut() {
+                        s.source.set_points(points.clone());
+                        s.stats.leds = led_count;
                     }
                 }
                 Command::RunStudio { effect, fps } => {
@@ -776,6 +776,13 @@ fn runtime_main(
     if let Some(m) = &mut manager {
         m.stop();
     }
+}
+
+/// The length of every channel, in order.
+fn sizes(list: &[DeviceDescriptor]) -> Vec<usize> {
+    list.iter()
+        .flat_map(|d| d.channels.iter().map(|c| c.leds))
+        .collect()
 }
 
 fn highlight_frame(len: usize, lit: &Lit) -> Vec<Rgb> {

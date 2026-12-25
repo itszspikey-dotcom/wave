@@ -11,7 +11,7 @@
 
 use wave_core::{ChannelDescriptor, DeviceDescriptor, Rgb};
 
-use crate::drivers::{DeviceDriver, DiscoveredDevice, DriverKind, Transport};
+use crate::drivers::{pad_shrunk, DeviceDriver, DiscoveredDevice, DriverKind, Transport};
 use crate::hid::{self, HidDeviceInfo, HidHandle};
 
 const CHANNELS: usize = 8;
@@ -103,8 +103,8 @@ pub struct NollieDriver {
     descriptor: DeviceDescriptor,
     handle: HidHandle,
     last: Vec<Rgb>,
-    /// LEDs past a channel's length may still be lit from `identify`.
-    identified: bool,
+    /// How far down each channel the controller may be lit.
+    sent: Vec<usize>,
 }
 
 impl NollieDriver {
@@ -116,7 +116,7 @@ impl NollieDriver {
             descriptor: d.descriptor.clone(),
             handle: HidHandle::open(info)?,
             last: Vec::new(),
-            identified: false,
+            sent: Vec::new(),
         })
     }
 
@@ -143,20 +143,25 @@ impl DeviceDriver for NollieDriver {
         if colors == self.last.as_slice() {
             return Ok(());
         }
-        if self.identified {
-            self.send(&[MAX_LEDS; CHANNELS], &[Rgb::BLACK; CHANNELS * MAX_LEDS])?;
-            self.identified = false;
-        }
         let lengths: Vec<usize> = self.descriptor.channels.iter().map(|c| c.leds).collect();
-        self.send(&lengths, colors)?;
+        let (wide, padded) = pad_shrunk(&lengths, &self.sent, colors);
+        self.send(&wide, &padded)?;
+        self.sent = lengths;
         self.last = colors.to_vec();
         Ok(())
     }
 
     fn identify(&mut self, channel: usize, colour: Rgb) -> Result<(), String> {
-        self.identified = true;
+        self.sent = vec![MAX_LEDS; CHANNELS];
         self.last.clear();
         self.send(&[MAX_LEDS; CHANNELS], &one_channel(channel, colour))
+    }
+
+    fn resize(&mut self, lengths: &[usize]) {
+        for (c, &leds) in self.descriptor.channels.iter_mut().zip(lengths) {
+            c.leds = leds;
+        }
+        self.last.clear();
     }
 
     fn shutdown(&mut self) {
@@ -235,6 +240,14 @@ mod tests {
         assert_eq!(colors.len(), CHANNELS * MAX_LEDS);
         assert!(colors[126..252].iter().all(|&c| c == Rgb::WHITE));
         assert_eq!(colors.iter().filter(|&&c| c == Rgb::WHITE).count(), 126);
+    }
+
+    #[test]
+    fn a_shortened_channel_has_its_lost_leds_turned_off() {
+        let w = Rgb::WHITE;
+        let (lengths, colors) = pad_shrunk(&[1, 2], &[3, 1], &[w; 3]);
+        assert_eq!(lengths, [3, 2]);
+        assert_eq!(colors, [w, Rgb::BLACK, Rgb::BLACK, w, w]);
     }
 
     #[test]

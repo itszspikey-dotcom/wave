@@ -31,6 +31,8 @@ pub trait FrameSource: Send {
     /// Blocks until the next frame is ready, or `timeout` elapses.
     /// `Ok(None)` means no frame arrived in time (not an error).
     fn next_frame(&mut self, timeout: Duration) -> Result<Option<Frame>, String>;
+    /// Carries on over a new set of LEDs without starting again.
+    fn set_points(&mut self, points: Vec<SamplePoint>);
     /// Short label for stats output ("native:plasma", "web:Liquid").
     fn label(&self) -> String;
 }

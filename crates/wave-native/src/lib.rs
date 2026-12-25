@@ -94,6 +94,11 @@ impl FrameSource for NativeSource {
         Ok(Some(frame))
     }
 
+    fn set_points(&mut self, points: Vec<SamplePoint>) {
+        self.buf.resize(points.len(), Rgb::BLACK);
+        self.points = points;
+    }
+
     fn label(&self) -> String {
         format!("native:{}", self.effect.name())
     }

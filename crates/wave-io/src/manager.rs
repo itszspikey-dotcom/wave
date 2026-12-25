@@ -67,6 +67,23 @@ impl DeviceManager {
         }
     }
 
+    /// Takes on new port lengths while the devices keep running.
+    pub fn resize(&mut self, descriptors: &[wave_core::DeviceDescriptor], layout: &Layout) {
+        for d in &mut self.devices {
+            let Some(new) = descriptors.iter().find(|n| n.key == d.key) else {
+                continue;
+            };
+            if let Some(dl) = layout.devices.iter().find(|dl| dl.key == d.key) {
+                d.range = dl.range.clone();
+            }
+            *d.control.lengths.lock().unwrap() =
+                Some(new.channels.iter().map(|c| c.leds).collect());
+            if let Some(old) = self.descriptors.iter_mut().find(|o| o.key == d.key) {
+                *old = new.clone();
+            }
+        }
+    }
+
     /// Blinks one device white for a few seconds so it can be located.
     pub fn flash(&self, key: &str) {
         if let Some(d) = self.devices.iter().find(|d| d.key == key) {
@@ -261,6 +278,8 @@ const FLASH_STEP: Duration = Duration::from_millis(400);
 #[derive(Default)]
 struct Control {
     disabled: AtomicBool,
+    /// Port lengths, once they have changed since the device was opened.
+    lengths: Mutex<Option<Vec<usize>>>,
     /// Start, length and channel (`None` is all) of the current flash.
     flash: Mutex<Option<(Instant, Duration, Option<usize>)>>,
 }
@@ -430,7 +449,18 @@ fn writer_loop(
         } else {
             control.blink()
         };
+        let lengths = control.lengths.lock().unwrap().clone();
+        if let Some(lengths) = &lengths {
+            let now = active.descriptor().channels.iter().map(|c| c.leds);
+            if !now.eq(lengths.iter().copied()) {
+                active.resize(lengths);
+            }
+        }
         let leds = total_leds(active.descriptor());
+        // A frame made for the old lengths would land on the wrong LEDs.
+        if lengths.is_some() && hold.is_none() && last_frame.len() != leds {
+            continue;
+        }
         let colors = match hold {
             // One channel is written by `identify`, not as a frame.
             Some((Some(_), _)) if held != hold => Vec::new(),

@@ -225,6 +225,9 @@ pub struct WaveApp {
     picker_channel: Option<(String, String, usize)>,
     picker_query: String,
     picker_focus: FocusHandle,
+    count_focus: FocusHandle,
+    /// The added device whose LED count is being typed: port, id and digits.
+    typing_count: Option<(String, String, String)>,
     selected_comp: Option<(String, String)>,
     layout_dirty: bool,
     guide: Option<Guide>,
@@ -296,6 +299,7 @@ impl WaveApp {
         let root_focus = cx.focus_handle();
         let search_focus = cx.focus_handle();
         let picker_focus = cx.focus_handle();
+        let count_focus = cx.focus_handle();
 
         let poll_events = events;
         let poll = cx.spawn(async move |this, cx| loop {
@@ -357,6 +361,8 @@ impl WaveApp {
             picker_channel: None,
             picker_query: String::new(),
             picker_focus,
+            count_focus,
+            typing_count: None,
             selected_comp: None,
             layout_dirty: false,
             guide: None,
@@ -701,6 +707,20 @@ impl WaveApp {
                 }
                 Event::Conflicts(list) => {
                     self.conflicts = list;
+                    changed = true;
+                }
+                Event::PortsResized(channels) => {
+                    for d in &mut self.devices {
+                        let leds: usize = channels
+                            .iter()
+                            .filter(|c| c.device_key == d.key)
+                            .map(|c| c.leds)
+                            .sum();
+                        if leds > 0 {
+                            d.leds = leds;
+                        }
+                    }
+                    self.layout_channels = channels;
                     changed = true;
                 }
                 Event::Adopted(keys) => {
@@ -4781,6 +4801,42 @@ impl WaveApp {
         self.save_active_preset(cx);
     }
 
+    /// A key pressed while typing an LED count. Every number typed takes effect
+    /// at once.
+    fn count_key(&mut self, e: &KeyDownEvent, max: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((port, id, digits)) = self.typing_count.as_mut() else {
+            return;
+        };
+        cx.stop_propagation();
+        match e.keystroke.key.as_str() {
+            "enter" | "escape" | "tab" => {
+                self.typing_count = None;
+                window.focus(&self.root_focus, cx);
+                cx.notify();
+                return;
+            }
+            "backspace" => {
+                digits.pop();
+            }
+            key if key.len() == 1 && key.as_bytes()[0].is_ascii_digit() && digits.len() < 4 => {
+                digits.push_str(key);
+            }
+            _ => return,
+        }
+        let (port, id, typed) = (port.clone(), id.clone(), digits.parse::<usize>().ok());
+        let current = self
+            .layout_cfg
+            .port_devices(&port)
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.leds);
+        if let (Some(typed), Some(current)) = (typed.filter(|&n| n > 0), current) {
+            let change = typed as isize - current as isize;
+            self.change_ports(cx, |cfg| cfg.resize_port_device(&port, &id, change, max));
+        }
+        cx.notify();
+    }
+
     /// Saves the added controllers, drops the layout entries of channels that
     /// are gone and restarts the devices.
     fn save_added(&mut self, gone: Option<String>, cx: &mut Context<Self>) {
@@ -4851,7 +4907,13 @@ impl WaveApp {
     }
 
     /// Under a device: each of its ports, what is on it and buttons to add more.
-    fn port_rows(&self, device: &str, can_flash: bool, cx: &Context<Self>) -> Vec<AnyElement> {
+    fn port_rows(
+        &self,
+        device: &str,
+        can_flash: bool,
+        typing: bool,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
         const KINDS: [(&str, usize, PlacementShape); 4] = [
             ("Fan", 16, PlacementShape::Ring),
             ("Custom strip", 30, PlacementShape::Line),
@@ -4884,18 +4946,49 @@ impl WaveApp {
                                 }))
                         });
                         let (key, id) = (key.clone(), c.id.clone());
+                        let digits = self
+                            .typing_count
+                            .as_ref()
+                            .filter(|(k, i, _)| typing && *k == key && *i == id)
+                            .map(|(_, _, digits)| digits.clone());
+                        let editing = digits.is_some();
+                        // What was typed, or the count it has until then.
+                        let count = match digits {
+                            Some(digits) if !digits.is_empty() => format!("{digits}| LEDs"),
+                            _ => format!("{} LEDs", c.leds),
+                        };
+                        let (type_key, type_id) = (key.clone(), id.clone());
+                        let count = port_chip(format!("count-{key}-{id}"))
+                            .child(count)
+                            .when(editing, |chip| {
+                                chip.border_1()
+                                    .border_color(cyan())
+                                    .track_focus(&self.count_focus)
+                                    .on_key_down(cx.listener(
+                                        move |this, e: &KeyDownEvent, window, cx| {
+                                            this.count_key(e, max, window, cx)
+                                        },
+                                    ))
+                            })
+                            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                                this.typing_count =
+                                    Some((type_key.clone(), type_id.clone(), String::new()));
+                                window.focus(&this.count_focus, cx);
+                                cx.notify();
+                            }));
                         div()
                             .flex()
                             .items_center()
                             .gap(px(4.))
                             .child(
                                 div()
-                                    .w(px(150.))
+                                    .w(px(96.))
                                     .text_size(px(12.))
                                     .text_color(text_hi())
                                     .truncate()
-                                    .child(format!("{} · {} LEDs", c.name, c.leds)),
+                                    .child(c.name.clone()),
                             )
+                            .child(div().w(px(76.)).flex().child(count))
                             .children(steps)
                             .child(
                                 chip(format!("remove-{key}-{id}"))
@@ -4967,7 +5060,8 @@ impl WaveApp {
             .collect()
     }
 
-    fn devices_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn devices_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let typing = self.count_focus.is_focused(window);
         let rows: Vec<AnyElement> = self
             .devices
             .iter()
@@ -4976,7 +5070,7 @@ impl WaveApp {
                 let manual = d.key.starts_with("added:");
                 let off = self.state.is_off(&d.key);
                 let failed = d.failed.is_some();
-                let ports = self.port_rows(&d.key, !failed && !off && !manual, cx);
+                let ports = self.port_rows(&d.key, !failed && !off && !manual, typing, cx);
                 let key = d.key.clone();
                 let flash_key = d.key.clone();
                 let name = match &d.failed {
@@ -5891,7 +5985,7 @@ impl Render for WaveApp {
             NavPage::Studio => self.studio_view(cx),
             NavPage::Layout => self.layout_view(cx),
             NavPage::Performance => self.performance_view(cx),
-            NavPage::Devices => self.devices_view(cx),
+            NavPage::Devices => self.devices_view(window, cx),
             NavPage::Settings => self.settings_view(cx),
         };
         let status = self.status_bar(cx);

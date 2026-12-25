@@ -8,7 +8,7 @@ use std::time::Duration;
 use frugalrgb_core::{Controller, LedWrite, Mode, ZoneWrite};
 use wave_core::{ChannelDescriptor, DeviceDescriptor, Rgb};
 
-use crate::drivers::{DeviceDriver, DiscoveredDevice, DriverKind, Transport};
+use crate::drivers::{pad_shrunk, DeviceDriver, DiscoveredDevice, DriverKind, Transport};
 
 type Shared = Arc<Mutex<Box<dyn Controller>>>;
 
@@ -85,6 +85,8 @@ pub struct FrugalDriver {
     controller: Shared,
     zones: Vec<u8>,
     last: Vec<Rgb>,
+    /// How far down each channel the device may be lit.
+    sent: Vec<usize>,
 }
 
 impl FrugalDriver {
@@ -108,6 +110,7 @@ impl FrugalDriver {
             controller,
             zones,
             last: Vec::new(),
+            sent: Vec::new(),
         }
     }
 
@@ -140,9 +143,11 @@ impl DeviceDriver for FrugalDriver {
         }
         let mut whole = Vec::new();
         let mut each = Vec::new();
-        let mut rest = colors;
-        for (&zone, channel) in self.zones.iter().zip(&self.descriptor.channels) {
-            let (mine, after) = rest.split_at(channel.leds.min(rest.len()));
+        let lengths: Vec<usize> = self.descriptor.channels.iter().map(|c| c.leds).collect();
+        let (wide, padded) = pad_shrunk(&lengths, &self.sent, colors);
+        let mut rest = padded.as_slice();
+        for (&zone, &leds) in self.zones.iter().zip(&wide) {
+            let (mine, after) = rest.split_at(leds.min(rest.len()));
             rest = after;
             match mine {
                 [] => {}
@@ -161,6 +166,7 @@ impl DeviceDriver for FrugalDriver {
         }
         .map_err(|e| e.to_string())?;
         drop(controller);
+        self.sent = lengths;
         self.last = colors.to_vec();
         Ok(())
     }
@@ -182,6 +188,13 @@ impl DeviceDriver for FrugalDriver {
         // The next frame is written even if it matches the one before this.
         self.last.clear();
         result
+    }
+
+    fn resize(&mut self, lengths: &[usize]) {
+        for (c, &leds) in self.descriptor.channels.iter_mut().zip(lengths) {
+            c.leds = leds;
+        }
+        self.last.clear();
     }
 
     fn shutdown(&mut self) {

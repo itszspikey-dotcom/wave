@@ -26,6 +26,8 @@ pub trait DeviceDriver: Send {
         }
         self.write_frame(&colors)
     }
+    /// The ports are now this many LEDs long, in channel order.
+    fn resize(&mut self, _lengths: &[usize]) {}
     /// Called once when the writer thread stops (clean exit, Ctrl+C, ...).
     fn shutdown(&mut self);
     /// Shortest time between two frame writes. Buses whose writes cost CPU
@@ -88,6 +90,26 @@ impl DiscoveredDevice {
 pub fn opt_in(key: &str) -> bool {
     // Lightly tested hardware support waits for the user too.
     key.starts_with("frugal:") || key.starts_with("nollie:")
+}
+
+/// A channel that got shorter since `sent` is padded with black up to what it
+/// was, so the LEDs it lost go out.
+pub fn pad_shrunk(lengths: &[usize], sent: &[usize], colors: &[Rgb]) -> (Vec<usize>, Vec<Rgb>) {
+    let mut rest = colors;
+    let mut padded = Vec::new();
+    let wide = lengths
+        .iter()
+        .enumerate()
+        .map(|(i, &length)| {
+            let (mine, after) = rest.split_at(length.min(rest.len()));
+            rest = after;
+            let wide = length.max(sent.get(i).copied().unwrap_or(0));
+            padded.extend_from_slice(mine);
+            padded.extend(std::iter::repeat(Rgb::BLACK).take(wide - mine.len()));
+            wide
+        })
+        .collect();
+    (wide, padded)
 }
 
 pub fn total_leds(d: &DeviceDescriptor) -> usize {
