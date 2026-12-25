@@ -3,11 +3,63 @@
 //! Motherboards, memory and graphics cards through `frugalrgb-core`, and the
 //! Nollie 8 LED controller over USB.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use wave_core::{DeviceDescriptor, Rgb};
 
 use crate::hid::HidDeviceInfo;
+
+/// The LEDs to light so the user can see where they are: a whole channel, or
+/// one device on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spot {
+    channel: usize,
+    start: usize,
+    end: usize,
+}
+
+impl Spot {
+    /// All of a channel, however long it is.
+    pub fn channel(channel: usize) -> Self {
+        Self::part(channel, 0..usize::MAX)
+    }
+
+    /// Only these LEDs of a channel.
+    pub fn part(channel: usize, leds: Range<usize>) -> Self {
+        Self {
+            channel,
+            start: leds.start,
+            end: leds.end,
+        }
+    }
+
+    /// A frame for channels of these lengths with only this spot lit.
+    pub fn frame(self, lengths: &[usize], colour: Rgb) -> Vec<Rgb> {
+        let mut colors = Vec::with_capacity(lengths.iter().sum());
+        for (channel, &length) in lengths.iter().enumerate() {
+            colors.extend((0..length).map(|led| {
+                if channel == self.channel && (self.start..self.end).contains(&led) {
+                    colour
+                } else {
+                    Rgb::BLACK
+                }
+            }));
+        }
+        colors
+    }
+
+    /// The channel's length raised to all the LEDs it can have, as it may have
+    /// nothing added to it yet. The other channels keep theirs.
+    pub fn lengths(self, d: &DeviceDescriptor) -> Vec<usize> {
+        let lit = |i| i == self.channel;
+        d.channels
+            .iter()
+            .enumerate()
+            .map(|(i, c)| if lit(i) { c.leds.max(c.max_leds) } else { c.leds })
+            .collect()
+    }
+}
 
 /// A driver consumes exactly `descriptor.channels` worth of colors (one `Rgb`
 /// per LED, channels concatenated in descriptor order).
@@ -15,16 +67,11 @@ pub trait DeviceDriver: Send {
     fn descriptor(&self) -> &DeviceDescriptor;
     fn init(&mut self) -> Result<(), String>;
     fn write_frame(&mut self, colors: &[Rgb]) -> Result<(), String>;
-    /// Lights one channel in `colour` and the rest dark, so the user can see
-    /// what is plugged into it. A port is lit over all the LEDs it can have,
-    /// as it may have nothing added to it yet.
-    fn identify(&mut self, channel: usize, colour: Rgb) -> Result<(), String> {
-        let mut colors = Vec::new();
-        for (i, c) in self.descriptor().channels.iter().enumerate() {
-            let c_colour = if i == channel { colour } else { Rgb::BLACK };
-            colors.extend(std::iter::repeat(c_colour).take(c.leds));
-        }
-        self.write_frame(&colors)
+    /// Lights one spot in `colour` and everything else dark, so the user can
+    /// see what it is.
+    fn identify(&mut self, spot: Spot, colour: Rgb) -> Result<(), String> {
+        let lengths: Vec<usize> = self.descriptor().channels.iter().map(|c| c.leds).collect();
+        self.write_frame(&spot.frame(&lengths, colour))
     }
     /// The ports are now this many LEDs long, in channel order.
     fn resize(&mut self, _lengths: &[usize]) {}
@@ -125,5 +172,25 @@ pub fn open_driver(d: &DiscoveredDevice) -> Result<Box<dyn DeviceDriver>, String
     match d.kind {
         DriverKind::Frugal => Ok(Box::new(crate::frugal::FrugalDriver::open(d)?)),
         DriverKind::Nollie => Ok(Box::new(crate::nollie::NollieDriver::open(d)?)),
+    }
+}
+
+#[cfg(test)]
+mod spot_tests {
+    use super::*;
+
+    const W: Rgb = Rgb::WHITE;
+    const B: Rgb = Rgb::BLACK;
+
+    #[test]
+    fn a_channel_spot_lights_all_of_it_and_nothing_else() {
+        assert_eq!(Spot::channel(1).frame(&[2, 3, 1], W), [B, B, W, W, W, B]);
+    }
+
+    #[test]
+    fn a_part_lights_only_its_own_leds() {
+        assert_eq!(Spot::part(1, 1..3).frame(&[2, 4], W), [B, B, B, W, W, B]);
+        // A part that reaches past the end stays on its own channel.
+        assert_eq!(Spot::part(0, 1..9).frame(&[2, 2], W), [B, W, B, B]);
     }
 }

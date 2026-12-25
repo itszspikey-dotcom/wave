@@ -8,7 +8,7 @@ use std::time::Duration;
 use frugalrgb_core::{Controller, LedWrite, Mode, ZoneWrite};
 use wave_core::{ChannelDescriptor, DeviceDescriptor, Rgb};
 
-use crate::drivers::{pad_shrunk, DeviceDriver, DiscoveredDevice, DriverKind, Transport};
+use crate::drivers::{pad_shrunk, DeviceDriver, DiscoveredDevice, DriverKind, Spot, Transport};
 
 type Shared = Arc<Mutex<Box<dyn Controller>>>;
 
@@ -171,25 +171,16 @@ impl DeviceDriver for FrugalDriver {
         Ok(())
     }
 
-    fn identify(&mut self, channel: usize, colour: Rgb) -> Result<(), String> {
+    fn identify(&mut self, spot: Spot, colour: Rgb) -> Result<(), String> {
         let kept: Vec<usize> = self.descriptor.channels.iter().map(|c| c.leds).collect();
-        if let Some(c) = self.descriptor.channels.get_mut(channel) {
-            c.leds = c.leds.max(c.max_leds);
-        }
-        let mut colors = Vec::new();
-        for (i, c) in self.descriptor.channels.iter().enumerate() {
-            let c_colour = if i == channel { colour } else { Rgb::BLACK };
-            colors.extend(std::iter::repeat(c_colour).take(c.leds));
-        }
-        let result = self.write_frame(&colors);
-        for (c, leds) in self.descriptor.channels.iter_mut().zip(kept) {
-            c.leds = leds;
-        }
-        // The next frame is written even if it matches the one before this.
-        self.last.clear();
+        let lengths = spot.lengths(&self.descriptor);
+        self.resize(&lengths);
+        let result = self.write_frame(&spot.frame(&lengths, colour));
+        self.resize(&kept);
         result
     }
 
+    // The next frame is written even if it matches the one before this.
     fn resize(&mut self, lengths: &[usize]) {
         for (c, &leds) in self.descriptor.channels.iter_mut().zip(lengths) {
             c.leds = leds;
@@ -289,6 +280,25 @@ mod tests {
             .unwrap();
         assert!(sent.lock().unwrap().is_empty());
         assert_eq!(strips.lock().unwrap()[0].leds, [[1, 2, 3], [4, 5, 6]]);
+    }
+
+    #[test]
+    fn identifying_one_strip_lights_only_its_leds_and_the_port_keeps_its_length() {
+        let strips = Arc::new(Mutex::new(Vec::new()));
+        let fake: Box<dyn Controller> = Box::new(Ports {
+            zones: vec![Zone::new(5, "D_LED1").addressable(256)],
+            whole: Default::default(),
+            each: strips.clone(),
+        });
+        let mut device = describe("frugal:z", fake.as_ref());
+        device.descriptor.channels[0].leds = 8;
+        let mut driver = FrugalDriver::new(device.descriptor, Arc::new(Mutex::new(fake)));
+        driver.identify(Spot::part(0, 3..5), Rgb::WHITE).unwrap();
+        let leds = strips.lock().unwrap()[0].leds.clone();
+        assert_eq!(leds.len(), 256);
+        let lit: Vec<usize> = (0..256).filter(|&i| leds[i] == [255; 3]).collect();
+        assert_eq!(lit, [3, 4]);
+        assert_eq!(driver.descriptor().channels[0].leds, 8);
     }
 
     struct Ports {

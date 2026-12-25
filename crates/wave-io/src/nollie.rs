@@ -11,7 +11,7 @@
 
 use wave_core::{ChannelDescriptor, DeviceDescriptor, Rgb};
 
-use crate::drivers::{pad_shrunk, DeviceDriver, DiscoveredDevice, DriverKind, Transport};
+use crate::drivers::{pad_shrunk, DeviceDriver, DiscoveredDevice, DriverKind, Spot, Transport};
 use crate::hid::{self, HidDeviceInfo, HidHandle};
 
 const CHANNELS: usize = 8;
@@ -92,13 +92,6 @@ fn frame_reports(lengths: &[usize], colors: &[Rgb]) -> Vec<[u8; REPORT]> {
     reports
 }
 
-/// Every LED of the controller dark except those of one channel.
-fn one_channel(channel: usize, colour: Rgb) -> Vec<Rgb> {
-    (0..CHANNELS * MAX_LEDS)
-        .map(|i| if i / MAX_LEDS == channel { colour } else { Rgb::BLACK })
-        .collect()
-}
-
 pub struct NollieDriver {
     descriptor: DeviceDescriptor,
     handle: HidHandle,
@@ -151,10 +144,13 @@ impl DeviceDriver for NollieDriver {
         Ok(())
     }
 
-    fn identify(&mut self, channel: usize, colour: Rgb) -> Result<(), String> {
+    // Every LED the controller can have is written: a channel may have nothing
+    // added to it yet, and the rest has to go dark.
+    fn identify(&mut self, spot: Spot, colour: Rgb) -> Result<(), String> {
         self.sent = vec![MAX_LEDS; CHANNELS];
         self.last.clear();
-        self.send(&[MAX_LEDS; CHANNELS], &one_channel(channel, colour))
+        let lengths = [MAX_LEDS; CHANNELS];
+        self.send(&lengths, &spot.frame(&lengths, colour))
     }
 
     fn resize(&mut self, lengths: &[usize]) {
@@ -235,11 +231,21 @@ mod tests {
     }
 
     #[test]
-    fn identifying_a_channel_lights_all_of_it_and_nothing_else() {
-        let colors = one_channel(1, Rgb::WHITE);
-        assert_eq!(colors.len(), CHANNELS * MAX_LEDS);
-        assert!(colors[126..252].iter().all(|&c| c == Rgb::WHITE));
-        assert_eq!(colors.iter().filter(|&&c| c == Rgb::WHITE).count(), 126);
+    fn identifying_one_fan_lights_its_leds_in_the_right_reports() {
+        let lengths = [MAX_LEDS; CHANNELS];
+        // The second of three 24-LED fans on the second channel.
+        let colors = Spot::part(1, 24..48).frame(&lengths, Rgb::WHITE);
+        let reports = frame_reports(&lengths, &colors);
+        assert_eq!(reports.len(), CHANNELS * REPORTS_PER_CHANNEL + 1);
+        let lit: Vec<(u8, usize)> = reports[..reports.len() - 1]
+            .iter()
+            .map(|r| (r[1], r[2..].iter().filter(|&&b| b == 255).count() / 3))
+            .filter(|&(_, leds)| leds > 0)
+            .collect();
+        // LEDs 24 to 41 are in the channel's second report, 42 to 47 in its third.
+        assert_eq!(lit, [(7, 18), (8, 6)]);
+        assert_eq!(reports[7][2..11], [0; 9]);
+        assert_eq!(reports[7][11], 255);
     }
 
     #[test]

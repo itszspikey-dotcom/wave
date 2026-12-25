@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use wave_core::{Latest, Layout, Rgb, WaitOutcome};
 
-use crate::drivers::{discover, open_driver, total_leds, DeviceDriver, DiscoveredDevice};
+use crate::drivers::{discover, open_driver, total_leds, DeviceDriver, DiscoveredDevice, Spot};
 
 /// Lock-free per-device writer counters (zero contention on the hot path).
 #[derive(Default)]
@@ -91,10 +91,11 @@ impl DeviceManager {
         }
     }
 
-    /// Blinks one channel of a device, so the user can see what is on it.
-    pub fn flash_channel(&self, key: &str, channel: usize) {
+    /// Blinks one channel of a device, or one fan or strip on it, so the user
+    /// can see which it is.
+    pub fn flash_spot(&self, key: &str, spot: Spot) {
         if let Some(d) = self.devices.iter().find(|d| d.key == key) {
-            d.control.flash(Some(channel), FLASH_STEP * 8);
+            d.control.flash(Some(spot), FLASH_STEP * 8);
         }
     }
 
@@ -280,8 +281,8 @@ struct Control {
     disabled: AtomicBool,
     /// Port lengths, once they have changed since the device was opened.
     lengths: Mutex<Option<Vec<usize>>>,
-    /// Start, length and channel (`None` is all) of the current flash.
-    flash: Mutex<Option<(Instant, Duration, Option<usize>)>>,
+    /// Start, length and spot (`None` is all) of the current flash.
+    flash: Mutex<Option<(Instant, Duration, Option<Spot>)>>,
 }
 
 impl Control {
@@ -289,17 +290,17 @@ impl Control {
         self.disabled.store(!on, Ordering::Relaxed);
     }
 
-    fn flash(&self, channel: Option<usize>, length: Duration) {
-        *self.flash.lock().unwrap() = Some((Instant::now(), length, channel));
+    fn flash(&self, spot: Option<Spot>, length: Duration) {
+        *self.flash.lock().unwrap() = Some((Instant::now(), length, spot));
     }
 
-    /// The channel and colour of the current blink, if a flash is running.
-    fn blink(&self) -> Option<(Option<usize>, Rgb)> {
-        let (start, length, channel) = (*self.flash.lock().unwrap())?;
+    /// The spot and colour of the current blink, if a flash is running.
+    fn blink(&self) -> Option<(Option<Spot>, Rgb)> {
+        let (start, length, spot) = (*self.flash.lock().unwrap())?;
         let at = start.elapsed();
         (at < length).then(|| {
             let on = (at.as_millis() / FLASH_STEP.as_millis()) % 2 == 0;
-            (channel, if on { Rgb::WHITE } else { Rgb::BLACK })
+            (spot, if on { Rgb::WHITE } else { Rgb::BLACK })
         })
     }
 }
@@ -372,7 +373,7 @@ fn writer_loop(
     // The newest frame from the engine, and the colour currently held over
     // it (sleep, switched off, or flashing).
     let mut last_frame: Vec<Rgb> = Vec::new();
-    let mut held: Option<(Option<usize>, Rgb)> = None;
+    let mut held: Option<(Option<Spot>, Rgb)> = None;
     let mut was_paused = false;
     // Set after a reopen that follows a pause: nothing new may arrive.
     let mut restore = false;
@@ -462,7 +463,7 @@ fn writer_loop(
             continue;
         }
         let colors = match hold {
-            // One channel is written by `identify`, not as a frame.
+            // One spot is written by `identify`, not as a frame.
             Some((Some(_), _)) if held != hold => Vec::new(),
             Some((_, c)) if held != hold => vec![c; leds],
             Some(_) => continue,
@@ -477,7 +478,7 @@ fn writer_loop(
 
         let t0 = Instant::now();
         let written = match hold {
-            Some((Some(channel), colour)) => active.identify(channel, colour),
+            Some((Some(spot), colour)) => active.identify(spot, colour),
             _ => active.write_frame(&colors),
         };
         if let Err(e) = written {
@@ -837,7 +838,7 @@ mod tests {
         let (latest, seen, thread) = recording_writer(control.clone());
         latest.publish(vec![RED; 2]);
         pause(100);
-        control.flash(Some(0), Duration::from_millis(900));
+        control.flash(Some(Spot::channel(0)), Duration::from_millis(900));
         pause(1400);
         latest.close();
         thread.join().unwrap();
@@ -845,6 +846,70 @@ mod tests {
         let seen = seen.lock().unwrap();
         assert_eq!(seen[..3], [RED, Rgb::WHITE, Rgb::BLACK]);
         assert_eq!(seen.last(), Some(&RED));
+    }
+
+    /// Records whole frames.
+    struct Frames {
+        descriptor: DeviceDescriptor,
+        seen: Arc<Mutex<Vec<Vec<Rgb>>>>,
+    }
+
+    impl DeviceDriver for Frames {
+        fn descriptor(&self) -> &DeviceDescriptor {
+            &self.descriptor
+        }
+        fn init(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn write_frame(&mut self, colors: &[Rgb]) -> Result<(), String> {
+            self.seen.lock().unwrap().push(colors.to_vec());
+            Ok(())
+        }
+        fn shutdown(&mut self) {}
+    }
+
+    #[test]
+    fn flashing_one_fan_leaves_the_rest_dark_then_restores_the_last_frame() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut described = descriptor();
+        for leds in [2, 4] {
+            described.channels.push(wave_core::ChannelDescriptor {
+                name: "LEDs".into(),
+                leds,
+                max_leds: 0,
+            });
+        }
+        let driver = Box::new(Frames {
+            descriptor: described,
+            seen: seen.clone(),
+        });
+        let timing = Recovery {
+            suspended: &AWAKE,
+            low_cpu: &AWAKE,
+            paused: &AWAKE,
+            ..Default::default()
+        };
+        let control = Arc::new(Control::default());
+        let latest = Arc::new(Latest::<Vec<Rgb>>::new());
+        let (feed, asked) = (latest.clone(), control.clone());
+        let thread = std::thread::spawn(move || {
+            let no_reopen = || Err("not expected".to_string());
+            writer_loop(driver, feed, Default::default(), asked, no_reopen, timing)
+        });
+        latest.publish(vec![RED; 6]);
+        pause(100);
+        // The second device on the second channel, two LEDs in.
+        control.flash(Some(Spot::part(1, 2..4)), Duration::from_millis(900));
+        pause(1400);
+        latest.close();
+        thread.join().unwrap();
+
+        let (w, b) = (Rgb::WHITE, Rgb::BLACK);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0], [RED; 6]);
+        assert_eq!(seen[1], [b, b, b, b, w, w]);
+        assert_eq!(seen[2], [b; 6]);
+        assert_eq!(seen.last().unwrap(), &[RED; 6]);
     }
 
     #[test]

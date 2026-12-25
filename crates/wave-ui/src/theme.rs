@@ -10,7 +10,7 @@ use gpui::{
     canvas, div, point, px, rgb, rgba, AnyElement, Background, Bounds, FontWeight, PathBuilder,
     Pixels, Rgba, SharedString,
 };
-use wave_core::Rgb;
+use wave_core::{PlacementShape, Rgb};
 
 use crate::look;
 
@@ -721,6 +721,110 @@ pub fn icon_settings(color: Rgba) -> AnyElement {
                 .items_center()
                 .pl(px(7.))
                 .child(div().w(px(3.5)).h(px(4.)).bg(color)),
+        )
+        .into_any_element()
+}
+
+/// Points down when what it belongs to is unfolded, and right when folded.
+pub fn chevron(open: bool, color: Rgba) -> AnyElement {
+    canvas(
+        |_bounds, _window, _cx| (),
+        move |bounds: Bounds<Pixels>, _state, window, _cx| {
+            let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+            let points = if open {
+                [at(2., 4.), at(6., 8.), at(10., 4.)]
+            } else {
+                [at(4., 2.), at(8., 6.), at(4., 10.)]
+            };
+            let mut line = PathBuilder::stroke(px(1.5));
+            line.move_to(points[0]);
+            line.line_to(points[1]);
+            line.line_to(points[2]);
+            if let Ok(path) = line.build() {
+                window.paint_path(path, Background::from(color));
+            }
+        },
+    )
+    .size(px(12.))
+    .flex_none()
+    .into_any_element()
+}
+
+/// A connector with its pins, for a controller's channel.
+pub fn icon_port(color: Rgba) -> AnyElement {
+    let pin = || div().w(px(1.5)).h(px(4.)).bg(color);
+    div()
+        .w(px(15.))
+        .h(px(11.))
+        .flex_none()
+        .rounded(px(2.5))
+        .border_1()
+        .border_color(color)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(2.))
+        .child(pin())
+        .child(pin())
+        .child(pin())
+        .into_any_element()
+}
+
+/// What a fan or ring, a strip or a matrix looks like.
+pub fn icon_shape(shape: PlacementShape, color: Rgba) -> AnyElement {
+    let led = || div().size(px(3.)).flex_none().rounded_full().bg(color);
+    let icon = div()
+        .size(px(16.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center();
+    match shape {
+        PlacementShape::Ring => icon
+            .rounded_full()
+            .border_1()
+            .border_color(color)
+            .child(div().size(px(5.)).rounded_full().bg(color)),
+        PlacementShape::Line => icon.child(
+            div()
+                .w(px(16.))
+                .h(px(7.))
+                .rounded(px(2.))
+                .border_1()
+                .border_color(color)
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(1.5))
+                .child(led())
+                .child(led())
+                .child(led()),
+        ),
+        PlacementShape::Grid => {
+            let row = || div().flex().gap(px(2.)).children((0..3).map(|_| led()));
+            icon.flex_col()
+                .gap(px(2.))
+                .children((0..3).map(|_| row()))
+        }
+    }
+    .into_any_element()
+}
+
+/// How much of a channel is taken up.
+pub fn usage_bar(used: usize, max: usize) -> AnyElement {
+    let part = used as f32 / max.max(1) as f32;
+    div()
+        .w(px(64.))
+        .h(px(4.))
+        .flex_none()
+        .rounded_full()
+        .bg(divider())
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(part.min(1.0)))
+                .rounded_full()
+                .bg(if used >= max { amber() } else { cyan() }),
         )
         .into_any_element()
 }

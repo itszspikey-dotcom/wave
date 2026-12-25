@@ -76,6 +76,9 @@ pub struct AppState {
     /// Controllers the user added by hand.
     #[serde(default)]
     pub added: Vec<AddedDevice>,
+    /// Controllers and channels folded shut on the Devices page.
+    #[serde(default)]
+    pub collapsed: BTreeSet<String>,
 }
 
 /// A lighting controller the user added. Wave has no driver for it, so it
@@ -152,6 +155,7 @@ impl Default for AppState {
             hyperglass: true,
             christmas: false,
             added: Vec::new(),
+            collapsed: BTreeSet::new(),
         }
     }
 }

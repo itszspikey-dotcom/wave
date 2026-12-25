@@ -232,6 +232,19 @@ impl LayoutConfig {
         }
     }
 
+    /// Where an added device's LEDs are on its port, in the order added.
+    pub fn port_device_range(&self, key: &str, id: &str) -> Option<Range<usize>> {
+        let mut start = 0;
+        for c in self.port_devices(key) {
+            let end = start + c.leds.max(1);
+            if c.id == id {
+                return Some(start..end);
+            }
+            start = end;
+        }
+        None
+    }
+
     /// Gives every port as many LEDs as the devices added to it.
     pub fn fit_ports(&self, devices: &mut [DeviceDescriptor]) {
         for dev in devices {
@@ -736,6 +749,20 @@ mod port_tests {
         cfg.remove_port_device(&key, "added-2");
         cfg.fit_ports(&mut devices);
         assert_eq!(devices[0].channels[0].leds, 1);
+    }
+
+    #[test]
+    fn an_added_device_starts_where_the_one_before_it_ends() {
+        let mut cfg = LayoutConfig::default();
+        for leds in [24, 30, 12] {
+            cfg.add_port_device("k", "Fan", leds, PlacementShape::Ring);
+        }
+        assert_eq!(cfg.port_device_range("k", "added-1"), Some(0..24));
+        assert_eq!(cfg.port_device_range("k", "added-3"), Some(54..66));
+        cfg.remove_port_device("k", "added-1");
+        assert_eq!(cfg.port_device_range("k", "added-3"), Some(30..42));
+        assert_eq!(cfg.port_device_range("k", "added-1"), None);
+        assert_eq!(cfg.port_device_range("other", "added-3"), None);
     }
 
     #[test]

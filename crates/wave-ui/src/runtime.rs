@@ -11,7 +11,7 @@ use wave_core::{
     channel_config_key, DeviceDescriptor, Frame, FrameSource, Layout, LayoutConfig,
     LayoutPresetStore, Rgb, SamplePoint, CANVAS_H, CANVAS_W,
 };
-use wave_io::drivers::{discover, total_leds};
+use wave_io::drivers::{discover, total_leds, Spot};
 use wave_io::manager::DeviceManager;
 use wave_native::{
     Ambience, Aurora, Breathing, Cyberwave, Fire, Flow, Gradient, Meteor, NativeSource, Plasma,
@@ -178,7 +178,8 @@ pub enum Command {
     ScanConflicts,
     SetDeviceEnabled { key: String, on: bool },
     FlashDevice(String),
-    FlashChannel { key: String, channel: usize },
+    /// Blink one channel of a device, or one fan or strip on it.
+    FlashSpot { key: String, spot: Spot },
     /// Light only these LEDs, for Guided setup: the first `green` of them
     /// green so the user knows where to start, the rest white.
     Highlight(Option<Lit>),
@@ -592,9 +593,9 @@ fn runtime_main(
                         m.flash(&key);
                     }
                 }
-                Command::FlashChannel { key, channel } => {
+                Command::FlashSpot { key, spot } => {
                     if let Some(m) = &manager {
-                        m.flash_channel(&key, channel);
+                        m.flash_spot(&key, spot);
                     }
                 }
                 Command::Highlight(lit) => {
