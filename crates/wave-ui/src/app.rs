@@ -27,7 +27,7 @@ use crate::runtime::{
 };
 use crate::autostart::{is_autostart_enabled, set_autostart};
 use crate::previews::{snapshot, tick_since, Previews, Strip, FRAME_STEP};
-use crate::state::{AppState, SavedEffect};
+use crate::state::{AppState, SavedEffect, MODELS};
 use crate::usage;
 mod studio_page;
 use wave_core::arrange::{arrange, guess_zones, items, place, Drag, Item, ItemKind};
@@ -274,7 +274,7 @@ impl WaveApp {
         wave_io::manager::set_low_cpu(state.low_cpu);
         let disabled = state.disabled_devices.iter().cloned().collect();
         let opted_in = state.enabled_devices.iter().cloned().collect();
-        let (runtime, events) = Runtime::spawn(disabled, opted_in);
+        let (runtime, events) = Runtime::spawn(disabled, opted_in, state.added_descriptors());
         look::reload();
         set_light(look::get(|l| Some(l.is_light())).unwrap_or(state.light_theme));
         set_christmas(state.christmas && look::get(|_| Some(())).is_none());
@@ -4776,32 +4776,85 @@ impl WaveApp {
         self.save_active_preset(cx);
     }
 
+    /// Saves the added controllers, drops the layout entries of channels that
+    /// are gone and restarts the devices.
+    fn save_added(&mut self, gone: Option<String>, cx: &mut Context<Self>) {
+        if let Some(prefix) = gone {
+            self.change_ports(cx, |cfg| {
+                cfg.components.retain(|key, _| !key.starts_with(&prefix))
+            });
+        }
+        self.state.save();
+        self.runtime
+            .send(Command::SetAdded(self.state.added_descriptors()));
+        cx.notify();
+    }
+
+    /// Under an added controller: buttons for its channels and to remove it.
+    fn added_row(&self, device: &str, cx: &Context<Self>) -> Option<AnyElement> {
+        let added = self.state.added.iter().find(|d| d.key() == device)?;
+        let (id, count, max) = (added.id, added.channels, added.max_channels());
+        let button = |name: &'static str, label: &'static str| {
+            port_chip(format!("{name}-{id}")).child(label)
+        };
+        Some(
+            div()
+                .w_full()
+                .pl(px(34.))
+                .py(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .w(px(150.))
+                        .text_size(px(12.))
+                        .text_color(text_lo())
+                        .child(format!("{count} of {max} channels")),
+                )
+                .when(count < max, |row| {
+                    row.child(button("add-channel", "+ Add channel").on_click(cx.listener(
+                        move |this, _: &gpui::ClickEvent, _w, cx| {
+                            if let Some(d) = this.state.added.iter_mut().find(|d| d.id == id) {
+                                d.channels += 1;
+                            }
+                            this.save_added(None, cx);
+                        },
+                    )))
+                })
+                .when(count > 0, |row| {
+                    row.child(
+                        button("drop-channel", "Remove last channel").on_click(cx.listener(
+                            move |this, _: &gpui::ClickEvent, _w, cx| {
+                                if let Some(d) = this.state.added.iter_mut().find(|d| d.id == id) {
+                                    d.channels = d.channels.saturating_sub(1);
+                                }
+                                let gone = format!("added:{id}:Channel {count}");
+                                this.save_added(Some(gone), cx);
+                            },
+                        )),
+                    )
+                })
+                .child(button("drop-device", "Remove device").on_click(cx.listener(
+                    move |this, _: &gpui::ClickEvent, _w, cx| {
+                        this.state.added.retain(|d| d.id != id);
+                        this.save_added(Some(format!("added:{id}:")), cx);
+                    },
+                )))
+                .into_any_element(),
+        )
+    }
+
     /// Under a device: each of its ports, what is on it and buttons to add more.
     fn port_rows(&self, device: &str, cx: &Context<Self>) -> Vec<AnyElement> {
         const KINDS: [(&str, usize, PlacementShape); 4] = [
             ("Fan", 16, PlacementShape::Ring),
-            ("Strip", 30, PlacementShape::Line),
+            ("Custom strip", 30, PlacementShape::Line),
             ("Ring", 12, PlacementShape::Ring),
             ("Matrix", 64, PlacementShape::Grid),
         ];
         const STEPS: [(&str, isize); 4] = [("-10", -10), ("-1", -1), ("+1", 1), ("+10", 10)];
-        let chip = |id: String| {
-            div()
-                .id(SharedString::from(id))
-                .flex_none()
-                .px(px(7.))
-                .h(px(20.))
-                .flex()
-                .items_center()
-                .rounded(px(4.))
-                .border_1()
-                .border_color(divider())
-                .bg(input_bg())
-                .text_size(px(11.5))
-                .text_color(text_mid())
-                .cursor(CursorStyle::PointingHand)
-                .hover(|s| s.bg(row_hover()))
-        };
+        let chip = port_chip;
         self.layout_channels
             .iter()
             .filter(|c| c.device_key == device && c.max_leds > 0)
@@ -4903,6 +4956,7 @@ impl WaveApp {
             .enumerate()
             .map(|(index, d)| {
                 let ports = self.port_rows(&d.key, cx);
+                let manual = d.key.starts_with("added:");
                 let off = self.state.is_off(&d.key);
                 let failed = d.failed.is_some();
                 let key = d.key.clone();
@@ -5058,6 +5112,8 @@ impl WaveApp {
                                     .unwrap_or(0);
                                 if failed {
                                     "Failed".to_string()
+                                } else if d.key.starts_with("added:") {
+                                    "No driver".to_string()
                                 } else if off {
                                     "Off".to_string()
                                 } else if errs > 0 {
@@ -5068,16 +5124,16 @@ impl WaveApp {
                             }),
                     )
                     .child(
-                        device_button(("flash", index), "Flash", !failed && !off).on_click(
+                        device_button(("flash", index), "Flash", !failed && !off && !manual).on_click(
                             cx.listener(move |this, _: &gpui::ClickEvent, _w, _cx| {
                                 this.runtime.send(Command::FlashDevice(flash_key.clone()));
                             }),
                         ),
                     )
                     .child(
-                        device_button(("power", index), if off { "Off" } else { "On" }, !failed)
+                        device_button(("power", index), if off { "Off" } else { "On" }, !failed && !manual)
                             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
-                                if failed {
+                                if failed || manual {
                                     return;
                                 }
                                 let on = this.state.is_off(&key);
@@ -5096,6 +5152,7 @@ impl WaveApp {
                     .flex()
                     .flex_col()
                     .child(row)
+                    .children(self.added_row(&d.key, cx))
                     .children(ports)
                     .into_any_element()
             })
@@ -5137,6 +5194,16 @@ impl WaveApp {
                                 self.devices.iter().filter(|d| d.failed.is_none()).count(),
                                 self.total_leds()
                             )))
+                            .children(MODELS.iter().map(|&(model, _)| {
+                                port_chip(format!("add-device-{model}"))
+                                    .child(format!("+ {model}"))
+                                    .on_click(cx.listener(
+                                        move |this, _: &gpui::ClickEvent, _w, cx| {
+                                            this.state.add_device(model);
+                                            this.save_added(None, cx);
+                                        },
+                                    ))
+                            }))
                             .child(device_button(("rescan-devices", 0), "Rescan", true).on_click(
                                 cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                                     this.error = None;
@@ -5909,6 +5976,25 @@ fn device_button(id: (&'static str, usize), label: &'static str, enabled: bool) 
     } else {
         button
     }
+}
+
+/// A small text button on the Devices page.
+fn port_chip(id: String) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(id))
+        .flex_none()
+        .px(px(7.))
+        .h(px(20.))
+        .flex()
+        .items_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(divider())
+        .bg(input_bg())
+        .text_size(px(11.5))
+        .text_color(text_mid())
+        .cursor(CursorStyle::PointingHand)
+        .hover(|s| s.bg(row_hover()))
 }
 
 /// An effect's colours on its table row; blank until there is a snapshot.

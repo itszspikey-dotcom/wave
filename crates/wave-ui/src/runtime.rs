@@ -158,6 +158,8 @@ pub struct Lit {
 
 #[derive(Clone, Debug)]
 pub enum Command {
+    /// The controllers the user added by hand changed.
+    SetAdded(Vec<DeviceDescriptor>),
     RunStudio {
         effect: wave_native::studio::SharedEffect,
         fps: u32,
@@ -188,12 +190,16 @@ pub struct Runtime {
 impl Runtime {
     /// Devices whose key is in `disabled` start switched off. Opt-in devices
     /// are the other way round: only those in `opted_in` are touched.
-    pub fn spawn(disabled: HashSet<String>, opted_in: HashSet<String>) -> (Self, Receiver<Event>) {
+    pub fn spawn(
+        disabled: HashSet<String>,
+        opted_in: HashSet<String>,
+        added: Vec<DeviceDescriptor>,
+    ) -> (Self, Receiver<Event>) {
         let (tx, cmd_rx) = mpsc::channel::<Command>();
         let (ev_tx, rx) = mpsc::channel::<Event>();
         let join = std::thread::Builder::new()
             .name("wave-runtime".into())
-            .spawn(move || runtime_main(cmd_rx, ev_tx, disabled, opted_in))
+            .spawn(move || runtime_main(cmd_rx, ev_tx, disabled, opted_in, added))
             .expect("spawn wave runtime");
         (
             Self {
@@ -373,6 +379,7 @@ fn start_rig(
     store: Option<LayoutPresetStore>,
     disabled: &HashSet<String>,
     opted_in: &HashSet<String>,
+    added: &[DeviceDescriptor],
     ev_tx: &Sender<Event>,
 ) -> (Rig, LayoutPresetStore) {
     let mut found = discover();
@@ -383,6 +390,8 @@ fn start_rig(
     found.extend(on);
     let mut descriptors: Vec<DeviceDescriptor> =
         found.iter().map(|d| d.descriptor.clone()).collect();
+    // Added ones come after: they have a place in the layout but no driver.
+    descriptors.extend_from_slice(added);
     let store = store.unwrap_or_else(|| load_layout_store(&descriptors));
     // Ports are as long as what the user added to them.
     store.active_config().fit_ports(&mut descriptors);
@@ -393,7 +402,7 @@ fn start_rig(
 
     let manager = DeviceManager::start(&found, &layout, disabled);
     let failed = manager.as_ref().map(|m| m.failed().to_vec()).unwrap_or_default();
-    let device_infos: Vec<DeviceInfo> = found
+    let mut device_infos: Vec<DeviceInfo> = found
         .iter()
         .chain(&off)
         .map(|d| DeviceInfo {
@@ -413,6 +422,17 @@ fn start_rig(
                 .map(|f| f.reason.clone()),
         })
         .collect();
+    // The added ones, with their fitted lengths.
+    for d in &descriptors[found.len()..] {
+        device_infos.push(DeviceInfo {
+            key: d.key.clone(),
+            name: d.name.clone(),
+            kind: d.kind.clone(),
+            leds: d.channels.iter().map(|c| c.leds).sum(),
+            source: "Added by you · no driver yet".into(),
+            failed: None,
+        });
+    }
     let _ = ev_tx.send(Event::Devices(device_infos));
 
     if !failed.is_empty() {
@@ -445,10 +465,11 @@ fn runtime_main(
     ev_tx: Sender<Event>,
     mut disabled: HashSet<String>,
     mut opted_in: HashSet<String>,
+    mut added: Vec<DeviceDescriptor>,
 ) {
     // Checked before any device is touched.
     watch_other_apps(ev_tx.clone());
-    let (rig, mut store) = start_rig(None, &disabled, &opted_in, &ev_tx);
+    let (rig, mut store) = start_rig(None, &disabled, &opted_in, &added, &ev_tx);
     let Rig {
         mut manager,
         mut descriptors,
@@ -545,6 +566,10 @@ fn runtime_main(
                         }
                     }
                 }
+                Command::SetAdded(list) => {
+                    added = list;
+                    pending = Some(Command::Rescan);
+                }
                 Command::Rescan => {
                     highlight = None;
                     // The effect was built for the old LED list: stop it, then
@@ -552,7 +577,7 @@ fn runtime_main(
                     session = None;
                     // Dropping the manager releases every device handle first.
                     drop(manager.take());
-                    let (rig, new_store) = start_rig(Some(store), &disabled, &opted_in, &ev_tx);
+                    let (rig, new_store) = start_rig(Some(store), &disabled, &opted_in, &added, &ev_tx);
                     store = new_store;
                     manager = rig.manager;
                     descriptors = rig.descriptors;

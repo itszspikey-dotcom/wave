@@ -73,6 +73,64 @@ pub struct AppState {
     /// Christmas colours, fairy lights and falling snow.
     #[serde(default)]
     pub christmas: bool,
+    /// Controllers the user added by hand.
+    #[serde(default)]
+    pub added: Vec<AddedDevice>,
+}
+
+/// A lighting controller the user added. Wave has no driver for it, so it
+/// takes part in Layout and previews but nothing is sent to it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AddedDevice {
+    pub id: u32,
+    pub model: String,
+    pub channels: usize,
+}
+
+/// The models offered, each with how many channels it has.
+pub const MODELS: [(&str, usize); 2] = [("Nollie 8", 8), ("Other controller", 16)];
+
+impl AddedDevice {
+    pub fn key(&self) -> String {
+        format!("added:{}", self.id)
+    }
+
+    pub fn max_channels(&self) -> usize {
+        MODELS
+            .iter()
+            .find(|(model, _)| *model == self.model)
+            .map_or(16, |&(_, n)| n)
+    }
+
+    pub fn descriptor(&self) -> wave_core::DeviceDescriptor {
+        wave_core::DeviceDescriptor {
+            key: self.key(),
+            name: format!("{} #{}", self.model, self.id),
+            kind: "lightingcontroller".into(),
+            channels: (1..=self.channels)
+                .map(|n| wave_core::ChannelDescriptor {
+                    name: format!("Channel {n}"),
+                    leds: 1,
+                    max_leds: 256,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl AppState {
+    pub fn added_descriptors(&self) -> Vec<wave_core::DeviceDescriptor> {
+        self.added.iter().map(AddedDevice::descriptor).collect()
+    }
+
+    pub fn add_device(&mut self, model: &str) {
+        let id = self.added.iter().map(|d| d.id).max().unwrap_or(0) + 1;
+        self.added.push(AddedDevice {
+            id,
+            model: model.into(),
+            channels: 0,
+        });
+    }
 }
 
 impl Default for AppState {
@@ -93,6 +151,7 @@ impl Default for AppState {
             light_theme: false,
             hyperglass: true,
             christmas: false,
+            added: Vec::new(),
         }
     }
 }
@@ -177,5 +236,24 @@ mod opt_in_tests {
         state.set_on("frugal:a", true);
         state.set_on("hid:0001:0002", false);
         assert!(!state.is_off("frugal:a") && state.is_off("hid:0001:0002"));
+    }
+}
+
+#[cfg(test)]
+mod added_tests {
+    use super::*;
+
+    #[test]
+    fn an_added_controller_gets_the_channels_the_user_gives_it() {
+        let mut state = AppState::default();
+        state.add_device("Nollie 8");
+        state.add_device("Other controller");
+        assert_eq!(state.added[1].key(), "added:2");
+        assert_eq!(state.added[0].max_channels(), 8);
+        assert!(state.added_descriptors()[0].channels.is_empty());
+        state.added[0].channels = 2;
+        let channels = &state.added_descriptors()[0].channels;
+        assert_eq!(channels[1].name, "Channel 2");
+        assert_eq!(channels[1].max_leds, 256);
     }
 }
