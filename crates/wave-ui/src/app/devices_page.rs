@@ -19,6 +19,32 @@ const KINDS: [(&str, usize, PlacementShape); 4] = [
 /// Widest the cards get, so a row's name and buttons stay near each other.
 const CARDS_W: f32 = 1100.;
 
+/// A fan or strip being dragged.
+#[derive(Clone)]
+struct DraggedDevice {
+    port: String,
+    id: String,
+    name: String,
+}
+
+/// What follows the pointer while dragging.
+struct DragLabel(String);
+
+impl Render for DragLabel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(10.))
+            .py(px(5.))
+            .rounded(px(6.))
+            .bg(panel_bg())
+            .border_1()
+            .border_color(cyan())
+            .text_size(px(12.))
+            .text_color(text_hi())
+            .child(self.0.clone())
+    }
+}
+
 /// A channel something can be plugged into, as the page shows it.
 struct Port<'a> {
     item: &'a ChannelItem,
@@ -196,6 +222,25 @@ impl WaveApp {
         }
         self.state.save();
         cx.notify();
+    }
+
+    /// Makes `target` take a dragged device: into the place of `onto`, or at
+    /// the end of the channel.
+    fn drop_zone(
+        &self,
+        target: gpui::Stateful<gpui::Div>,
+        port: &Port,
+        onto: Option<String>,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let (key, max) = (port.item.config_key.clone(), port.item.max_leds);
+        target
+            .drag_over::<DraggedDevice>(|style, _, _, _| style.bg(cyan_fill()))
+            .on_drop(cx.listener(move |this, drag: &DraggedDevice, _w, cx| {
+                this.change_ports(cx, |cfg| {
+                    cfg.move_port_device(&drag.port, &drag.id, &key, onto.as_deref(), max)
+                });
+            }))
     }
 
     /// Opens or closes the choice of what to add to a channel.
@@ -414,12 +459,29 @@ impl WaveApp {
         let slot = port.item.slot_start;
         let live = self.sent_colours(slot + range.start..slot + range.end);
         let (gone_key, gone_id) = (key.clone(), id.clone());
-        div()
+        let dragged = DraggedDevice {
+            port: key.clone(),
+            id: id.clone(),
+            name: device.name.clone(),
+        };
+        let row = div()
+            .id(SharedString::from(format!("row-{key}-{id}")))
             .w_full()
             .h(px(34.))
+            .rounded(px(6.))
             .flex()
             .items_center()
             .gap(px(8.))
+            .on_drag(dragged, |drag, _, _, cx| cx.new(|_| DragLabel(drag.name.clone())))
+            .child(
+                // The grip that shows a row can be dragged.
+                div()
+                    .flex_none()
+                    .cursor(CursorStyle::OpenHand)
+                    .text_size(px(13.))
+                    .text_color(text_dim())
+                    .child("\u{2630}"),
+            )
             .child(icon_shape(device.shape, text_lo()))
             .child(
                 div()
@@ -453,7 +515,8 @@ impl WaveApp {
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                         this.change_ports(cx, |cfg| cfg.remove_port_device(&gone_key, &gone_id));
                     })),
-            )
+            );
+        self.drop_zone(row, port, Some(id.clone()), cx)
             .into_any_element()
     }
 
@@ -472,7 +535,9 @@ impl WaveApp {
         let names: Vec<&str> = port.devices.iter().map(|c| c.name.as_str()).collect();
         let fold_key = key.clone();
         let head = div()
+            .id(SharedString::from(format!("drop-{key}")))
             .w_full()
+            .rounded(px(8.))
             .h(px(38.))
             .px(px(8.))
             .flex()
@@ -534,6 +599,7 @@ impl WaveApp {
                 ))
             })
             .child(self.add_button(key, cx));
+        let head = self.drop_zone(head, port, None, cx);
         div()
             .w_full()
             .rounded(px(8.))
@@ -583,7 +649,8 @@ impl WaveApp {
         let adding = |port: &&Port| self.adding.as_ref() == Some(&port.item.config_key);
         let tiles = ports.iter().map(|port| {
             let key = &port.item.config_key;
-            div()
+            let tile = div()
+                .id(SharedString::from(format!("drop-{key}")))
                 .flex_none()
                 .h(px(34.))
                 .pl(px(10.))
@@ -611,7 +678,8 @@ impl WaveApp {
                         cx,
                     ))
                 })
-                .child(self.add_button(key, cx))
+                .child(self.add_button(key, cx));
+            self.drop_zone(tile, port, None, cx)
         });
         Some(
             div()

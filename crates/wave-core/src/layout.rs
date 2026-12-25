@@ -290,6 +290,41 @@ impl LayoutConfig {
         list.push(added);
     }
 
+    /// Moves an added device into the place of `onto` on port `to`, or to the
+    /// end of that port's chain. Nothing moves if `to` has no room for it, up
+    /// to `max` LEDs.
+    pub fn move_port_device(&mut self, from: &str, id: &str, to: &str, onto: Option<&str>, max: usize) {
+        let index = |list: &[ComponentPlacement], id: &str| list.iter().position(|c| c.id == id);
+        let Some(at) = index(self.port_devices(from), id) else {
+            return;
+        };
+        let leds = self.port_devices(from)[at].leds;
+        let used: usize = self.port_devices(to).iter().map(|c| c.leds).sum();
+        if from != to && used + leds > max {
+            return;
+        }
+        let target = onto.and_then(|onto| index(self.port_devices(to), onto));
+        let Some(source) = self.components.get_mut(from) else {
+            return;
+        };
+        let mut moved = source.remove(at);
+        if source.is_empty() {
+            self.components.remove(from);
+        }
+        let list = self.components.entry(to.into()).or_default();
+        if is_placeholder(list) {
+            list.clear();
+        }
+        if list.iter().any(|c| c.id == moved.id) {
+            let n = (1..)
+                .find(|n| list.iter().all(|c| c.id != format!("added-{n}")))
+                .unwrap_or(1);
+            moved.id = format!("added-{n}");
+        }
+        let end = list.len();
+        list.insert(target.unwrap_or(end).min(end), moved);
+    }
+
     /// Renames an added device. A blank name is not taken.
     pub fn rename_port_device(&mut self, key: &str, id: &str, name: &str) {
         if name.trim().is_empty() {
@@ -763,6 +798,30 @@ mod port_tests {
         assert_eq!(cfg.port_device_range("k", "added-3"), Some(30..42));
         assert_eq!(cfg.port_device_range("k", "added-1"), None);
         assert_eq!(cfg.port_device_range("other", "added-3"), None);
+    }
+
+    #[test]
+    fn added_devices_can_be_reordered_and_moved_to_another_port() {
+        let mut cfg = LayoutConfig::default();
+        for leds in [10, 11, 12] {
+            cfg.add_port_device("a", "Fan", leds, PlacementShape::Ring);
+        }
+        cfg.add_port_device("b", "Fan", 20, PlacementShape::Ring);
+        let leds = |cfg: &LayoutConfig, key: &str| -> Vec<usize> {
+            cfg.port_devices(key).iter().map(|c| c.leds).collect()
+        };
+        cfg.move_port_device("a", "added-1", "a", Some("added-3"), 126);
+        assert_eq!(leds(&cfg, "a"), [11, 12, 10]);
+        cfg.move_port_device("a", "added-1", "a", Some("added-2"), 126);
+        assert_eq!(leds(&cfg, "a"), [10, 11, 12]);
+        // No room: nothing moves.
+        cfg.move_port_device("a", "added-1", "b", None, 29);
+        assert_eq!(leds(&cfg, "b"), [20]);
+        cfg.move_port_device("a", "added-1", "b", Some("added-1"), 126);
+        assert_eq!(leds(&cfg, "a"), [11, 12]);
+        assert_eq!(leds(&cfg, "b"), [10, 20]);
+        let ids: Vec<&str> = cfg.port_devices("b").iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["added-2", "added-1"]);
     }
 
     #[test]
