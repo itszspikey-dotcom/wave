@@ -5020,14 +5020,14 @@ dependencies = [
 
 [[package]]
 name = "wave-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "wave-io"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "frugalrgb-core",
  "serde",
@@ -5038,7 +5038,7 @@ dependencies = [
 
 [[package]]
 name = "wave-native"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5048,7 +5048,7 @@ dependencies = [
 
 [[package]]
 name = "wave-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embed-resource",
  "gpui",
