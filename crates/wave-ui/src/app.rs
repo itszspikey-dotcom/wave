@@ -26,7 +26,7 @@ use crate::runtime::{
     ChannelItem, Command, Lit, DeviceInfo, Event, NativeKind, RunningInfo, Runtime, Stats,
     PREVIEW_GRID_H, PREVIEW_GRID_W,
 };
-use crate::autostart::{is_autostart_enabled, set_autostart};
+use crate::autostart::{self, is_autostart_enabled, set_autostart};
 use crate::previews::{snapshot, tick_since, Previews, Strip, FRAME_STEP};
 use crate::state::{AppState, SavedEffect, MODELS};
 use crate::usage;
@@ -317,6 +317,7 @@ impl WaveApp {
         let initial_gamma = state.gamma_correction;
         let should_resume = state.auto_resume;
         let resume_effect = state.last_effect.clone();
+        let autostart_problem = autostart::refresh();
         let autostart = is_autostart_enabled();
         let hyperglass = HyperGlassHandle::spawn(
             look::get(|l| Some(l.material == "glass")).unwrap_or(state.hyperglass),
@@ -442,7 +443,7 @@ impl WaveApp {
             cpu_hist: VecDeque::with_capacity(HISTORY_LEN),
             memory_hist: VecDeque::with_capacity(HISTORY_LEN),
             usage_task: None,
-            error: None,
+            error: autostart_problem,
             active_swatch: None,
             _poll_task: Some(poll),
         };
@@ -5081,7 +5082,7 @@ impl WaveApp {
         let row_auto = toggle_row(
             "set-autostart",
             "Start with Windows",
-            "Start hidden at sign-in with administrator rights (scheduled task)",
+            "Start hidden at sign-in, without administrator rights",
             self.autostart,
             0,
             cx,

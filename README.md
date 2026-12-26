@@ -9,8 +9,12 @@ Hardware: what [frugalRGB](https://github.com/liuwang97/frugalRGB) supports
 (some ASRock, ASUS, MSI and Gigabyte boards and cards, ENE DDR5/DDR4 memory), and the Nollie 8
 LED controller over USB. Devices stay off
 until you switch them on. Memory and most graphics cards need administrator
-rights, and memory also needs [PawnIO](https://pawnio.eu/). Close other
-lighting apps first.
+rights, and memory also needs [PawnIO](https://pawnio.eu/), a kernel driver you
+install yourself. Close other lighting apps first.
+
+Wave writes to the hardware of the motherboards, memory and graphics cards you
+switch on. It never starts as administrator by itself: for memory lighting,
+quit it from the tray and run it as administrator.
 
 ## Using it with RustyFiles
 
@@ -25,9 +29,10 @@ font, text size, window material and HyperGlass. Wave is in English only.
 ## What it changes on your PC
 
 Settings are in `%LOCALAPPDATA%\WaveOpen`. Starting with Windows is off unless
-you turn it on; it is then a scheduled task named `Wave`, which `--uninstall`
-removes. It uses the network only when you ask Studio to make an effect, to
-reach the AI service you set up.
+you turn it on; it is then a `Wave` entry under the `Run` key of your account,
+which `--uninstall` removes. It uses the network only when you ask Studio to make
+an effect: the text you type is then sent to Gemini, or given to Claude Code if
+you choose that.
 
 ## Build
 
