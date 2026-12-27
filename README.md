@@ -2,12 +2,24 @@
 
 RGB lighting for Windows, written in Rust with GPUI.
 
+![Wave](assets/screenshot.jpg)
+
 **Early work, lightly tested.** It draws effects, lets you make your own in
 Studio and lays out devices.
 
-Hardware: what [frugalRGB](https://github.com/liuwang97/frugalRGB) supports
-(some ASRock, ASUS, MSI and Gigabyte boards and cards, ENE DDR5/DDR4 memory), and the Nollie 8
-LED controller over USB. Devices stay off
+## Supported hardware
+
+- Tried: a Gigabyte motherboard and the Nollie 8 LED controller (USB).
+- Should work, not tried: what else
+  [frugalRGB](https://github.com/liuwang97/frugalRGB) supports (some ASRock, ASUS,
+  MSI and Gigabyte boards and cards, ENE DDR5/DDR4 memory).
+
+**Is your device not supported?** Write it in
+[the Wave post on the RustyFiles Discord](https://discord.com/channels/1568794266015244319/1586704576319463475)
+([join the server](https://discord.gg/rustyfiles)), or
+[open an issue](https://github.com/itszspikey-dotcom/wave/issues).
+
+Devices stay off
 until you switch them on. Memory and most graphics cards need administrator
 rights, and memory also needs [PawnIO](https://pawnio.eu/), a kernel driver you
 install yourself. Close other lighting apps first.
@@ -18,10 +30,9 @@ quit it from the tray and run it as administrator.
 
 ## Using it with RustyFiles
 
-Wave runs on its own. It is also made to work as a
-[RustyFiles](https://github.com/gelenmedya/rustyfiles) add-on, following their
-[add-on rules](https://github.com/gelenmedya/rustyfiles/blob/main/docs/addons.md).
-It is **not in their list yet**.
+Wave runs on its own. It is also in the add-on list of
+[RustyFiles](https://github.com/gelenmedya/rustyfiles): open Add-ons in its
+Settings and install Wave there.
 
 With RustyFiles' `look.json` present, Wave follows its theme, colours, accent,
 font, text size, window material and HyperGlass. Wave is in English only.
