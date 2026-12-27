@@ -12,7 +12,7 @@ RGB lighting for Windows, written in Rust with GPUI.
 **Device not working or not supported?** [Contact me](#contact).
 
 [VirusTotal scan of wave-0.1.4-x64.zip](https://www.virustotal.com/gui/file/1279f7b51adfcfdf328b0fb26544104b06cce84f584b001255f5524e5acf41c5):
-no vendor flagged it on 28 December 2026.
+no vendor flagged it on 27 December 2026.
 
 ![Wave](assets/screenshot.jpg)
 
