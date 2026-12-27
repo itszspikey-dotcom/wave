@@ -30,6 +30,7 @@ use crate::autostart::{self, is_autostart_enabled, set_autostart};
 use crate::previews::{snapshot, tick_since, Previews, Strip, FRAME_STEP};
 use crate::state::{AppState, SavedEffect, MODELS};
 use crate::usage;
+mod bridge_popup;
 mod devices_page;
 mod studio_page;
 use wave_core::arrange::{arrange, guess_zones, items, place, Drag, Item, ItemKind};
@@ -288,6 +289,7 @@ pub struct WaveApp {
     accent_at: Instant,
     autostart: bool,
     conflicts: Vec<String>,
+    bridge_popup: Option<bridge_popup::BridgeStep>,
     /// What the OpenRGB bridge is doing.
     openrgb_status: String,
     paused: bool,
@@ -447,6 +449,7 @@ impl WaveApp {
             autostart,
             conflicts: Vec::new(),
             openrgb_status: String::new(),
+            bridge_popup: None,
             paused: false,
             usage: Default::default(),
             cpu_hist: VecDeque::with_capacity(HISTORY_LEN),
@@ -681,6 +684,13 @@ impl WaveApp {
             match ev {
                 Event::Devices(list) => {
                     self.devices = list;
+                    if bridge_popup::should_offer(
+                        &self.devices,
+                        self.state.openrgb,
+                        self.state.bridge_tip_seen,
+                    ) {
+                        self.bridge_popup = Some(bridge_popup::BridgeStep::Offer);
+                    }
                     changed = true;
                 }
                 Event::LayoutLoaded { store, channels } => {
@@ -5611,6 +5621,7 @@ impl Render for WaveApp {
                     )
                     .child(status),
             )
+            .children(self.bridge_popup_view(cx))
             .when(is_christmas(), |el| {
                 el.child(
                     div()

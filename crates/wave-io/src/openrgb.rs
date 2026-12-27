@@ -299,6 +299,36 @@ pub fn launch(exe: &Path) -> Result<Child, String> {
         .map_err(|e| format!("could not start OpenRGB: {e}"))
 }
 
+/// Installs OpenRGB with winget, then gives its service time to start.
+pub fn install() -> Result<(), String> {
+    let mut command = Command::new("winget");
+    command.args([
+        "install",
+        "--id",
+        "OpenRGB.OpenRGB",
+        "--exact",
+        "--source",
+        "winget",
+        "--silent",
+        "--accept-source-agreements",
+        "--disable-interactivity",
+    ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let status = command
+        .status()
+        .map_err(|e| format!("winget could not be run: {e}"))?;
+    // winget also fails when it is installed already.
+    if !status.success() && find_exe(None).is_none() {
+        return Err("winget did not finish the install".into());
+    }
+    let _ = wait_ready(local(), Duration::from_secs(20));
+    Ok(())
+}
+
 /// Waits for the server to answer and finish finding devices: their number
 /// has to stay the same for a few seconds.
 pub fn wait_ready(addr: SocketAddr, limit: Duration) -> Result<(), String> {

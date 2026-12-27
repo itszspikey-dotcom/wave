@@ -1261,6 +1261,17 @@ impl WaveApp {
                                     .text_size(ts(12.))
                                     .text_color(text_dim())
                                     .child("Press Flash to make something blink and see which one it is."),
+                            )
+                            .child(
+                                div()
+                                    .id("missing-device")
+                                    .text_size(ts(12.))
+                                    .text_color(cyan())
+                                    .cursor(CursorStyle::PointingHand)
+                                    .child("Missing a device?")
+                                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
+                                        this.open_bridge_popup(cx)
+                                    })),
                             ),
                     )
                     .child(
@@ -1364,7 +1375,7 @@ fn flash_button(id: String, enabled: bool) -> gpui::Stateful<gpui::Div> {
 }
 
 /// A button with an outline.
-fn text_button(id: String) -> gpui::Stateful<gpui::Div> {
+pub(super) fn text_button(id: String) -> gpui::Stateful<gpui::Div> {
     outlined(quiet_button(id))
 }
 

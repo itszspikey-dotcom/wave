@@ -35,7 +35,8 @@ Studio and lays out devices.
 
 ## More devices through OpenRGB
 
-Install [OpenRGB](https://openrgb.org) and switch on **Use OpenRGB for more
+Click **Missing a device?** on the Devices page, which can also install OpenRGB
+for you with winget. Or install [OpenRGB](https://openrgb.org) yourself and switch on **Use OpenRGB for more
 devices** in Settings. Wave starts it in the background, lists what it finds on
 the Devices page (off until you switch each on) and closes it again if Wave
 started it. They talk over a connection that stays on your PC. Devices Wave

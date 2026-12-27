@@ -79,6 +79,9 @@ pub struct AppState {
     /// Also light what the user's OpenRGB finds.
     #[serde(default)]
     pub openrgb: bool,
+    /// The offer to use OpenRGB has been answered.
+    #[serde(default)]
+    pub bridge_tip_seen: bool,
     /// `OpenRGB.exe`, when it is not in a usual folder.
     #[serde(default)]
     pub openrgb_path: Option<std::path::PathBuf>,
@@ -155,6 +158,7 @@ impl Default for AppState {
             gamma_correction: false,
             low_cpu: false,
             openrgb: false,
+            bridge_tip_seen: false,
             openrgb_path: None,
             see_through: default_see_through(),
             enabled_devices: Default::default(),
