@@ -282,10 +282,15 @@ pub fn find_exe(chosen: Option<&Path>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Starts OpenRGB in the background with its server on.
+/// Starts only OpenRGB's server: no window, tray icon or first-run questions.
 pub fn launch(exe: &Path) -> Result<Child, String> {
     let mut command = Command::new(exe);
-    command.args(["--server", "--startminimized"]);
+    command.arg("--server");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
     if let Some(dir) = exe.parent() {
         command.current_dir(dir);
     }
