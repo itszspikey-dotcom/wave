@@ -428,8 +428,10 @@ fn start_rig(
     if openrgb {
         match wave_io::openrgb::discover(wave_io::openrgb::local()) {
             Ok(list) => {
-                // Wave's own drivers come first, for the ones switched on.
-                for d in wave_io::openrgb::without_native(list, &found) {
+                // Wave's own drivers come first, switched on or not, so
+                // nothing is listed twice.
+                let native = [found.as_slice(), off.as_slice()].concat();
+                for d in wave_io::openrgb::without_native(list, &native) {
                     if opted_in.contains(&d.descriptor.key) {
                         found.push(d);
                     } else {

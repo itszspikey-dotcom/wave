@@ -962,6 +962,11 @@ impl WaveApp {
             "ram" => "Memory",
             "gpu" => "GPU",
             "motherboard" => "Motherboard",
+            "cooler" => "Cooler",
+            "ledstrip" => "LED strip",
+            "keyboard" => "Keyboard",
+            "mouse" => "Mouse",
+            "other" => "Device",
             other => other,
         };
         // An empty channel counts as one LED elsewhere; here only real ones do.

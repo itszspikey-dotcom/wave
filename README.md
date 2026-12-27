@@ -39,7 +39,7 @@ Install [OpenRGB](https://openrgb.org) and switch on **Use OpenRGB for more
 devices** in Settings. Wave starts it in the background, lists what it finds on
 the Devices page (off until you switch each on) and closes it again if Wave
 started it. They talk over a connection that stays on your PC. Devices Wave
-drives itself are left out.
+supports itself are listed once, under Wave's own support.
 
 ## Before you switch devices on
 

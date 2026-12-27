@@ -247,7 +247,7 @@ pub fn discover(addr: SocketAddr) -> Result<Vec<DiscoveredDevice>, String> {
         .collect())
 }
 
-/// Leaves out what Wave drives itself, so two writers never share hardware.
+/// Leaves out what Wave has its own driver for, so two writers never share hardware.
 pub fn without_native(
     found: Vec<DiscoveredDevice>,
     native: &[DiscoveredDevice],

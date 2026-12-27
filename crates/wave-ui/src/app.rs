@@ -4885,6 +4885,11 @@ impl WaveApp {
                 .text_color(if lit { cyan() } else { text_lo() })
                 .child(label)
         };
+        // Only needed while OpenRGB cannot be reached.
+        let stuck = on
+            && !self.openrgb_status.is_empty()
+            && !self.openrgb_status.starts_with("Connected")
+            && !self.openrgb_status.starts_with("Starting");
         let note = "Lights devices your installed OpenRGB finds. Wave runs it in the \
                     background; some devices need it run as administrator";
         div()
@@ -4917,14 +4922,14 @@ impl WaveApp {
                             .child(self.openrgb_status.clone())
                     })),
             )
-            .child(
+            .children(stuck.then(|| {
                 button("openrgb-get", "Get OpenRGB", false)
-                    .on_click(|_, _, cx| cx.open_url("https://openrgb.org")),
-            )
-            .child(
+                    .on_click(|_, _, cx| cx.open_url("https://openrgb.org"))
+            }))
+            .children(stuck.then(|| {
                 button("openrgb-exe", "Choose OpenRGB.exe", false)
-                    .on_click(cx.listener(|this, _, _w, cx| this.pick_openrgb(cx))),
-            )
+                    .on_click(cx.listener(|this, _, _w, cx| this.pick_openrgb(cx)))
+            }))
             .child(
                 button("set-openrgb", if on { "On" } else { "Off" }, on).on_click(
                     cx.listener(move |this, _, _w, cx| this.set_openrgb(!on, cx)),
