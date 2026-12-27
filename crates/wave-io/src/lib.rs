@@ -6,3 +6,4 @@ pub mod frugal;
 pub mod hid;
 pub mod manager;
 pub mod nollie;
+pub mod openrgb;

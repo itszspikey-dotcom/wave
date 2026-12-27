@@ -288,6 +288,8 @@ pub struct WaveApp {
     accent_at: Instant,
     autostart: bool,
     conflicts: Vec<String>,
+    /// What the OpenRGB bridge is doing.
+    openrgb_status: String,
     paused: bool,
     usage: usage::Usage,
     cpu_hist: VecDeque<f32>,
@@ -305,6 +307,12 @@ impl WaveApp {
         let disabled = state.disabled_devices.iter().cloned().collect();
         let opted_in = state.enabled_devices.iter().cloned().collect();
         let (runtime, events) = Runtime::spawn(disabled, opted_in, state.added_descriptors());
+        if state.openrgb {
+            runtime.send(Command::SetOpenRgb {
+                on: true,
+                exe: state.openrgb_path.clone(),
+            });
+        }
         look::reload();
         set_light(
             look::get(|l| Some(l.is_light()))
@@ -438,6 +446,7 @@ impl WaveApp {
             snow_since: Instant::now(),
             autostart,
             conflicts: Vec::new(),
+            openrgb_status: String::new(),
             paused: false,
             usage: Default::default(),
             cpu_hist: VecDeque::with_capacity(HISTORY_LEN),
@@ -760,6 +769,10 @@ impl WaveApp {
                         }
                     }
                     self.layout_channels = channels;
+                    changed = true;
+                }
+                Event::OpenRgb(status) => {
+                    self.openrgb_status = status;
                     changed = true;
                 }
                 Event::Adopted(keys) => {
@@ -4821,6 +4834,105 @@ impl WaveApp {
         }
     }
 
+    fn set_openrgb(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.state.openrgb = on;
+        self.state.save();
+        self.openrgb_status.clear();
+        self.runtime.send(Command::SetOpenRgb {
+            on,
+            exe: self.state.openrgb_path.clone(),
+        });
+        cx.notify();
+    }
+
+    fn pick_openrgb(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |app, cx| {
+                if let Some(path) = paths.into_iter().next() {
+                    app.state.openrgb_path = Some(path);
+                    app.set_openrgb(true, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn openrgb_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.state.openrgb;
+        let button = |id: &'static str, label: &'static str, lit: bool| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .h(px(26.))
+                .rounded(px(4.))
+                .bg(if lit { row_active() } else { input_bg() })
+                .border_1()
+                .border_color(if lit { cyan() } else { divider() })
+                .flex()
+                .items_center()
+                .cursor(CursorStyle::PointingHand)
+                .hover(|s| s.bg(row_hover()))
+                .text_size(ts(12.))
+                .text_color(if lit { cyan() } else { text_lo() })
+                .child(label)
+        };
+        let note = "Lights devices your installed OpenRGB finds. Wave runs it in the \
+                    background; some devices need it run as administrator";
+        div()
+            .w_full()
+            .py(px(10.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(ts(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(text_hi())
+                            .child("Use OpenRGB for more devices"),
+                    )
+                    .child(div().text_size(ts(12.)).text_color(text_lo()).child(note))
+                    .children((on && !self.openrgb_status.is_empty()).then(|| {
+                        div()
+                            .text_size(ts(12.))
+                            .text_color(cyan())
+                            .child(self.openrgb_status.clone())
+                    })),
+            )
+            .child(
+                button("openrgb-get", "Get OpenRGB", false)
+                    .on_click(|_, _, cx| cx.open_url("https://openrgb.org")),
+            )
+            .child(
+                button("openrgb-exe", "Choose OpenRGB.exe", false)
+                    .on_click(cx.listener(|this, _, _w, cx| this.pick_openrgb(cx))),
+            )
+            .child(
+                button("set-openrgb", if on { "On" } else { "Off" }, on).on_click(
+                    cx.listener(move |this, _, _w, cx| this.set_openrgb(!on, cx)),
+                ),
+            )
+            .into_any_element()
+    }
+
     fn see_through_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let area = self.see_through_bar.clone();
         let value = self.state.see_through;
@@ -5187,7 +5299,8 @@ impl WaveApp {
                             .child(row_auto)
                             .child(row_resume)
                             .child(row_gamma)
-                            .child(row_low_cpu),
+                            .child(row_low_cpu)
+                            .child(self.openrgb_row(cx)),
                     )
                     .child(
                         div()

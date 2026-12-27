@@ -151,6 +151,8 @@ pub enum Event {
     Adopted(Vec<String>),
     /// Lighting is paused because another RGB app is open.
     Paused(bool),
+    /// What the OpenRGB bridge is doing, for Settings.
+    OpenRgb(String),
     Error(String),
 }
 
@@ -184,6 +186,10 @@ pub enum Command {
     /// green so the user knows where to start, the rest white.
     Highlight(Option<Lit>),
     Rescan,
+    /// Switches the OpenRGB bridge; `exe` is the user's choice of program.
+    SetOpenRgb { on: bool, exe: Option<PathBuf> },
+    /// The OpenRGB that Wave started has answered, or never did.
+    OpenRgbReady(Result<(), String>),
     Stop,
     Shutdown,
 }
@@ -203,9 +209,10 @@ impl Runtime {
     ) -> (Self, Receiver<Event>) {
         let (tx, cmd_rx) = mpsc::channel::<Command>();
         let (ev_tx, rx) = mpsc::channel::<Event>();
+        let own_tx = tx.clone();
         let join = std::thread::Builder::new()
             .name("wave-runtime".into())
-            .spawn(move || runtime_main(cmd_rx, ev_tx, disabled, opted_in, added))
+            .spawn(move || runtime_main(cmd_rx, own_tx, ev_tx, disabled, opted_in, added))
             .expect("spawn wave runtime");
         (
             Self {
@@ -405,6 +412,7 @@ fn start_rig(
     disabled: &HashSet<String>,
     opted_in: &HashSet<String>,
     added: &mut Vec<DeviceDescriptor>,
+    openrgb: bool,
     ev_tx: &Sender<Event>,
 ) -> (Rig, LayoutPresetStore) {
     let mut all = discover();
@@ -416,6 +424,27 @@ fn start_rig(
         let key = &d.descriptor.key;
         !wave_io::drivers::opt_in(key) || opted_in.contains(key)
     });
+    let mut off = off;
+    if openrgb {
+        match wave_io::openrgb::discover(wave_io::openrgb::local()) {
+            Ok(list) => {
+                // Wave's own drivers come first, for the ones switched on.
+                for d in wave_io::openrgb::without_native(list, &found) {
+                    if opted_in.contains(&d.descriptor.key) {
+                        found.push(d);
+                    } else {
+                        off.push(d);
+                    }
+                }
+                let _ = ev_tx.send(Event::OpenRgb(
+                    "Connected. Switch its devices on in Devices.".into(),
+                ));
+            }
+            Err(e) => {
+                let _ = ev_tx.send(Event::OpenRgb(e));
+            }
+        }
+    }
     let mut descriptors: Vec<DeviceDescriptor> =
         found.iter().map(|d| d.descriptor.clone()).collect();
     // Added ones come after: they have a place in the layout but no driver.
@@ -453,6 +482,7 @@ fn start_rig(
                     format!("USB HID · {:04x}:{:04x}", h.vendor_id, h.product_id)
                 }
                 wave_io::drivers::Transport::Frugal { .. } => "frugalRGB".into(),
+                wave_io::drivers::Transport::OpenRgb(_) => "OpenRGB".into(),
             },
             failed: failed
                 .iter()
@@ -500,6 +530,7 @@ fn start_rig(
 
 fn runtime_main(
     cmd_rx: Receiver<Command>,
+    cmd_tx: Sender<Command>,
     ev_tx: Sender<Event>,
     mut disabled: HashSet<String>,
     mut opted_in: HashSet<String>,
@@ -507,7 +538,8 @@ fn runtime_main(
 ) {
     // Checked before any device is touched.
     watch_other_apps(ev_tx.clone());
-    let (rig, mut store) = start_rig(None, &disabled, &opted_in, &mut added, &ev_tx);
+    let (rig, mut store) = start_rig(None, &disabled, &opted_in, &mut added, false, &ev_tx);
+    let mut bridge = Bridge::default();
     let Rig {
         mut manager,
         mut descriptors,
@@ -613,6 +645,31 @@ fn runtime_main(
                     added = list;
                     pending = Some(Command::Rescan);
                 }
+                Command::SetOpenRgb { on: true, exe } => {
+                    bridge.on = true;
+                    if wave_io::openrgb::discover(wave_io::openrgb::local()).is_ok() {
+                        pending = Some(Command::Rescan);
+                    } else if let Err(e) = bridge.start(exe.as_deref(), &cmd_tx) {
+                        let _ = ev_tx.send(Event::OpenRgb(e));
+                    } else {
+                        let _ = ev_tx.send(Event::OpenRgb("Starting OpenRGB…".into()));
+                    }
+                }
+                Command::SetOpenRgb { on: false, .. } => {
+                    bridge.on = false;
+                    // Its devices are released before OpenRGB goes.
+                    drop(manager.take());
+                    bridge.stop();
+                    let _ = ev_tx.send(Event::OpenRgb(String::new()));
+                    pending = Some(Command::Rescan);
+                }
+                Command::OpenRgbReady(result) if bridge.on => match result {
+                    Ok(()) => pending = Some(Command::Rescan),
+                    Err(e) => {
+                        let _ = ev_tx.send(Event::OpenRgb(e));
+                    }
+                },
+                Command::OpenRgbReady(_) => {}
                 Command::Rescan => {
                     highlight = None;
                     // The effect was built for the old LED list: stop it, then
@@ -620,7 +677,14 @@ fn runtime_main(
                     session = None;
                     // Dropping the manager releases every device handle first.
                     drop(manager.take());
-                    let (rig, new_store) = start_rig(Some(store), &disabled, &opted_in, &mut added, &ev_tx);
+                    let (rig, new_store) = start_rig(
+                        Some(store),
+                        &disabled,
+                        &opted_in,
+                        &mut added,
+                        bridge.on,
+                        &ev_tx,
+                    );
                     store = new_store;
                     manager = rig.manager;
                     descriptors = rig.descriptors;
@@ -776,6 +840,48 @@ fn runtime_main(
     stop_session(&mut session, manager.as_ref(), &black);
     if let Some(m) = &mut manager {
         m.stop();
+    }
+    bridge.stop();
+}
+
+/// The OpenRGB bridge, and the OpenRGB it started, if it did.
+#[derive(Default)]
+struct Bridge {
+    on: bool,
+    child: Option<std::process::Child>,
+}
+
+impl Bridge {
+    /// Starts OpenRGB and reports back once it answers.
+    fn start(
+        &mut self,
+        exe: Option<&std::path::Path>,
+        tx: &Sender<Command>,
+    ) -> Result<(), String> {
+        // One still starting is left to finish.
+        let running = self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+        if !running {
+            let exe = wave_io::openrgb::find_exe(exe)
+                .ok_or("OpenRGB was not found. Choose OpenRGB.exe, or get it from openrgb.org.")?;
+            self.child = Some(wave_io::openrgb::launch(&exe)?);
+        }
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let ready = wave_io::openrgb::wait_ready(
+                wave_io::openrgb::local(),
+                Duration::from_secs(60),
+            );
+            let _ = tx.send(Command::OpenRgbReady(ready));
+        });
+        Ok(())
+    }
+
+    /// Closes OpenRGB only if Wave started it.
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 

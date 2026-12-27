@@ -33,6 +33,14 @@ Studio and lays out devices.
 ([join the server](https://discord.gg/rustyfiles)), or
 [open an issue](https://github.com/itszspikey-dotcom/wave/issues).
 
+## More devices through OpenRGB
+
+Install [OpenRGB](https://openrgb.org) and switch on **Use OpenRGB for more
+devices** in Settings. Wave starts it in the background, lists what it finds on
+the Devices page (off until you switch each on) and closes it again if Wave
+started it. They talk over a connection that stays on your PC. Devices Wave
+drives itself are left out.
+
 ## Before you switch devices on
 
 Devices stay off

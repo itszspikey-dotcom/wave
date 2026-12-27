@@ -76,6 +76,12 @@ pub struct AppState {
     /// Controllers the user added by hand.
     #[serde(default)]
     pub added: Vec<AddedDevice>,
+    /// Also light what the user's OpenRGB finds.
+    #[serde(default)]
+    pub openrgb: bool,
+    /// `OpenRGB.exe`, when it is not in a usual folder.
+    #[serde(default)]
+    pub openrgb_path: Option<std::path::PathBuf>,
     /// Controllers and channels folded shut on the Devices page.
     #[serde(default)]
     pub collapsed: BTreeSet<String>,
@@ -148,6 +154,8 @@ impl Default for AppState {
             auto_resume: true,
             gamma_correction: false,
             low_cpu: false,
+            openrgb: false,
+            openrgb_path: None,
             see_through: default_see_through(),
             enabled_devices: Default::default(),
             case_photo: None,

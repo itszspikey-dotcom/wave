@@ -95,6 +95,8 @@ pub enum DriverKind {
     Frugal,
     /// Nollie 8 over USB HID.
     Nollie,
+    /// Anything the user's OpenRGB has, over its local server.
+    OpenRgb,
 }
 
 impl DriverKind {
@@ -102,6 +104,7 @@ impl DriverKind {
         match self {
             DriverKind::Frugal => "frugal",
             DriverKind::Nollie => "nollie",
+            DriverKind::OpenRgb => "openrgb",
         }
     }
 }
@@ -113,6 +116,8 @@ pub enum Transport {
     Hid(HidDeviceInfo),
     /// A device held by the `frugal` scan.
     Frugal { key: String },
+    /// A device held by an OpenRGB server.
+    OpenRgb(std::net::SocketAddr),
 }
 
 /// A device that matches a driver we know how to talk to.
@@ -128,6 +133,7 @@ impl DiscoveredDevice {
         match &self.transport {
             Transport::Hid(h) => h.short_id(),
             Transport::Frugal { .. } => "frugalRGB".into(),
+            Transport::OpenRgb(_) => "OpenRGB".into(),
         }
     }
 }
@@ -137,6 +143,7 @@ impl DiscoveredDevice {
 pub fn opt_in(key: &str) -> bool {
     // Lightly tested hardware support waits for the user too.
     key.starts_with("frugal:") || key.starts_with("nollie:")
+        || key.starts_with(crate::openrgb::PREFIX)
 }
 
 /// A channel that got shorter since `sent` is padded with black up to what it
@@ -172,6 +179,7 @@ pub fn open_driver(d: &DiscoveredDevice) -> Result<Box<dyn DeviceDriver>, String
     match d.kind {
         DriverKind::Frugal => Ok(Box::new(crate::frugal::FrugalDriver::open(d)?)),
         DriverKind::Nollie => Ok(Box::new(crate::nollie::NollieDriver::open(d)?)),
+        DriverKind::OpenRgb => Ok(Box::new(crate::openrgb::OpenRgbDriver::open(d)?)),
     }
 }
 
