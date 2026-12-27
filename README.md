@@ -2,6 +2,15 @@
 
 RGB lighting for Windows, written in Rust with GPUI.
 
+**Use it on its own or as a [RustyFiles](https://github.com/gelenmedya/rustyfiles) add-on.**
+
+- **On its own:** download the zip from the
+  [latest release](https://github.com/itszspikey-dotcom/wave/releases/latest),
+  unzip it and run `wave.exe`.
+- **With RustyFiles:** open Add-ons in its Settings and install Wave there.
+
+**Device not working or not supported?** [Contact me](#contact).
+
 ![Wave](assets/screenshot.jpg)
 
 **Early work, lightly tested.** It draws effects, lets you make your own in
@@ -14,10 +23,14 @@ Studio and lays out devices.
   [frugalRGB](https://github.com/liuwang97/frugalRGB) supports (some ASRock, ASUS,
   MSI and Gigabyte boards and cards, ENE DDR5/DDR4 memory).
 
-**Is your device not supported?** Write it in
+## Contact
+
+**Device not working or not supported?** Tell me your motherboard and devices in
 [the Wave post on the RustyFiles Discord](https://discord.com/channels/1568794266015244319/1586704576319463475)
 ([join the server](https://discord.gg/rustyfiles)), or
 [open an issue](https://github.com/itszspikey-dotcom/wave/issues).
+
+## Before you switch devices on
 
 Devices stay off
 until you switch them on. Memory and most graphics cards need administrator
@@ -30,9 +43,7 @@ quit it from the tray and run it as administrator.
 
 ## Using it with RustyFiles
 
-Wave runs on its own. It is also in the add-on list of
-[RustyFiles](https://github.com/gelenmedya/rustyfiles): open Add-ons in its
-Settings and install Wave there.
+Wave is in the RustyFiles add-on list.
 
 With RustyFiles' `look.json` present, Wave follows its theme, colours, accent,
 font, text size, window material and HyperGlass. Wave is in English only.
