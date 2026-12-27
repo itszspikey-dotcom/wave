@@ -15,8 +15,13 @@ pub fn other_rgb_app_running() -> bool {
     detect_conflicts().iter().any(|p| p == CONFLICTING_PROCESSES[0])
 }
 
-#[cfg(windows)]
 pub fn detect_conflicts() -> Vec<String> {
+    running(CONFLICTING_PROCESSES)
+}
+
+/// Which of these programs are open.
+#[cfg(windows)]
+pub fn running(targets: &[&str]) -> Vec<String> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -40,7 +45,7 @@ pub fn detect_conflicts() -> Vec<String> {
                     .position(|&c| c == 0)
                     .unwrap_or(entry.szExeFile.len());
                 let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-                for &target in CONFLICTING_PROCESSES {
+                for &target in targets {
                     if name.eq_ignore_ascii_case(target)
                         && !found
                             .iter()
@@ -60,6 +65,6 @@ pub fn detect_conflicts() -> Vec<String> {
 }
 
 #[cfg(not(windows))]
-pub fn detect_conflicts() -> Vec<String> {
+pub fn running(_targets: &[&str]) -> Vec<String> {
     Vec::new()
 }

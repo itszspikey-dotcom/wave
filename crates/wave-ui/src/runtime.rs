@@ -861,6 +861,12 @@ impl Bridge {
         // One still starting is left to finish.
         let running = self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
         if !running {
+            // A second copy would drive the same hardware as the first.
+            if !wave_io::conflicts::running(&["OpenRGB.exe"]).is_empty() {
+                return Err("OpenRGB is open without its server. Quit it and switch this on \
+                            again, or press Start Server in its SDK Server tab."
+                    .into());
+            }
             let exe = wave_io::openrgb::find_exe(exe)
                 .ok_or("OpenRGB was not found. Choose OpenRGB.exe, or get it from openrgb.org.")?;
             self.child = Some(wave_io::openrgb::launch(&exe)?);
