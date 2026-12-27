@@ -75,8 +75,9 @@ you choose that.
 ## Licence
 
 AGPL-3.0-or-later, see `LICENSE`. The Nollie 8 driver follows the protocol in
-[OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) (GPL-2.0-or-later); thanks to
-its authors. frugalRGB is AGPL-3.0-or-later and its
+[OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) (GPL-2.0-or-later), and the
+OpenRGB bridge connects to it through its SDK. Thanks to CalcProgrammer1 and
+the OpenRGB contributors. frugalRGB is AGPL-3.0-or-later and its
 PawnIO modules are LGPL-2.1-or-later. The vendored GPUI renderer is Apache-2.0 and
 `rf-glass` (from [RustyFiles](https://github.com/gelenmedya/rustyfiles)) is MIT.
 The interface takes its cues from [Argus](https://github.com/Ray-lea/Argus).
