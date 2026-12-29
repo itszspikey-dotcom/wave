@@ -101,7 +101,7 @@ impl StudioState {
 
 fn new_effect(saved: &[StudioEffect]) -> StudioEffect {
     let name = (1..)
-        .map(|n| format!("My effect {n}"))
+        .map(|n| localized_format!("My effect {n}", "내 효과 {n}"))
         .find(|name| !saved.iter().any(|e| studio_store::same_file(&e.name, name)))
         .unwrap_or_default();
     StudioEffect {
@@ -291,7 +291,7 @@ impl WaveApp {
 
     /// Starts a new effect from a ready-made look.
     fn pick_look(&mut self, look: Look, cx: &mut Context<Self>) {
-        self.open_new(look.name, look.layers, cx);
+        self.open_new(tr(look.name), look.layers, cx);
     }
 
     /// Opens an unsaved effect, numbering the name if it is taken.
@@ -464,7 +464,7 @@ impl WaveApp {
             })
             .child(div().text_size(ts(12.)).text_color(text_lo()).child(note))
             .when_some(self.studio.ai_message.clone(), |d, message| {
-                d.child(div().text_size(ts(12.)).text_color(amber()).child(tr(&message).to_owned()))
+                d.child(div().text_size(ts(12.)).text_color(amber()).child(crate::i18n::diagnostic(&message)))
             })
     }
 

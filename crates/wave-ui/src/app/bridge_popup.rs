@@ -97,7 +97,7 @@ impl WaveApp {
             ),
             BridgeStep::Failed(why) => (
                 tr("OpenRGB was not installed"),
-                localized_format!("{why}. You can get it from openrgb.org, then try again.", "{why}. openrgb.org에서 다운로드한 후 다시 시도하세요."),
+                { let why = crate::i18n::diagnostic(why); localized_format!("{why}. You can get it from openrgb.org, then try again.", "{why}. openrgb.org에서 다운로드한 후 다시 시도하세요.") },
             ),
         };
         let close = |id: &str, label: &'static str, cx: &mut Context<Self>| {

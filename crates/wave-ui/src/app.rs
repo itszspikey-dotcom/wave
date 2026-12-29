@@ -1292,7 +1292,7 @@ impl WaveApp {
         let devices = self.descriptors();
         let zones = guess_zones(&items(&self.layout_cfg, &devices));
         let config = arrange(&self.layout_cfg, &devices, &zones);
-        self.save_arranged("Auto", config, cx);
+        self.save_arranged(tr("Auto"), config, cx);
     }
 
     /// Lights the item being asked about.
@@ -1344,7 +1344,7 @@ impl WaveApp {
         let drags = std::mem::take(&mut guide.drags);
         self.cancel_guide();
         let config = place(&self.layout_cfg, &self.descriptors(), &drags);
-        self.save_arranged("Guided", config, cx);
+        self.save_arranged(tr("Guided"), config, cx);
     }
 
     fn guide_back(&mut self, cx: &mut Context<Self>) {
@@ -3784,7 +3784,7 @@ impl WaveApp {
                     }))
                     .text_size(ts(11.5))
                     .text_color(if active { text_hi() } else { text_lo() })
-                    .child(name.clone())
+                    .child(if name == "Default" { tr("Default").to_owned() } else { name.clone() })
                     .into_any_element(),
             );
         }
@@ -3803,7 +3803,7 @@ impl WaveApp {
                         .text_size(ts(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(text_hi())
-                        .child(ch.device_name.clone())
+                        .child(crate::i18n::controller_label(&ch.device_name, ch.device_key.starts_with("added:")))
                         .into_any_element(),
                 );
             }
@@ -3838,7 +3838,7 @@ impl WaveApp {
                             )
                             .child(localized_format!(
                                 "{} · {}/{} LEDs", "{} · LED {}/{}개",
-                                ch.channel_name,
+                                crate::i18n::channel_label(&ch.channel_name),
                                 self.layout_cfg
                                     .components
                                     .get(&ch.config_key)
@@ -3927,7 +3927,7 @@ impl WaveApp {
                                             "{} LEDs · {}", "LED {}개 · {}",
                                             comp.leds,
                                             if comp.coords.is_empty() {
-                                                comp.shape.label()
+                                                tr(comp.shape.label())
                                             } else {
                                                 tr("Mapped")
                                             }
@@ -4000,7 +4000,10 @@ impl WaveApp {
                                         .text_size(ts(12.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_hi())
-                                        .child(localized_format!("Add to {ch_pick_name}", "{ch_pick_name}에 추가")),
+                                        .child({
+                                            let ch_pick_name = crate::i18n::channel_label(&ch_pick_name);
+                                            localized_format!("Add to {ch_pick_name}", "{ch_pick_name}에 추가")
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -4089,7 +4092,7 @@ impl WaveApp {
                                     let new_id = format!("strip-{new_idx}");
                                     list.push(ComponentPlacement {
                                         id: new_id.clone(),
-                                        name: format!("Custom Strip {new_idx}"),
+                                        name: localized_format!("Custom Strip {new_idx}", "사용자 지정 스트립 {new_idx}"),
                                         leds: rem,
                                         x: 24.0 + (new_idx as f32 * 8.0) % 120.0,
                                         y: 24.0 + (new_idx as f32 * 10.0) % 100.0,
@@ -4175,8 +4178,10 @@ impl WaveApp {
                                                 .hover(|s| s.bg(row_hover()))
                                                 .on_click(cx.listener(
                                                     |this, _: &gpui::ClickEvent, _w, cx| {
-                                                        let n = this.layout_store.presets.len() + 1;
-                                                        let name = format!("Preset {n}");
+                                                        let name = crate::i18n::next_preset_name(
+                                                            this.layout_store.presets.len() + 1,
+                                                            |name| this.layout_store.presets.contains_key(name),
+                                                        );
                                                         this.layout_store.presets.insert(
                                                             name.clone(),
                                                             this.layout_cfg.clone(),
@@ -4562,7 +4567,7 @@ impl WaveApp {
                                     .text_size(ts(12.))
                                     .text_color(if sel { text_hi() } else { text_mid() })
                                     .truncate()
-                                    .child(d.name.clone()),
+                                    .child(crate::i18n::controller_label(&d.name, d.key.starts_with("added:"))),
                             )
                             .child(
                                 div()
@@ -4601,7 +4606,7 @@ impl WaveApp {
                 ),
             )
         } else if let Some(d) = self.devices.get(self.perf_target - 1) {
-            (d.name.clone(), d.source.clone())
+            (crate::i18n::controller_label(&d.name, d.key.starts_with("added:")), tr(&d.source).to_owned())
         } else {
             (tr("Engine").to_string(), String::new())
         };
@@ -4992,7 +4997,7 @@ impl WaveApp {
                         div()
                             .text_size(ts(12.))
                             .text_color(cyan())
-                            .child(tr(&self.openrgb_status).to_owned())
+                            .child(crate::i18n::diagnostic(&self.openrgb_status))
                     })),
             )
             .children(stuck.then(|| {
@@ -5484,6 +5489,7 @@ impl WaveApp {
                 )
                 .into_any_element()
         } else if let Some(err) = self.error.clone() {
+            let err = crate::i18n::diagnostic(&err);
             div()
                 .id("dismiss-err")
                 .flex()

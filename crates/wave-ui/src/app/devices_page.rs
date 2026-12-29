@@ -465,10 +465,10 @@ impl WaveApp {
                         ),
                 )
                 .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
-                    this.change_ports(cx, |cfg| cfg.add_port_device(&key, kind, leds, shape));
+                    this.change_ports(cx, |cfg| cfg.add_port_device(&key, tr(kind), leds, shape));
                 }))
         });
-        let name = &port.item.channel_name;
+        let name = crate::i18n::channel_label(&port.item.channel_name);
         let (title, hint) = if room == 0 {
             (
                 localized_format!("{name} is full", "{name}에 여유 공간이 없음"),
@@ -726,7 +726,7 @@ impl WaveApp {
                             .text_size(ts(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
-                            .child(port.item.channel_name.clone()),
+                            .child(crate::i18n::channel_label(&port.item.channel_name)),
                     )
                     .when(folded, |row| {
                         row.child(
@@ -828,7 +828,7 @@ impl WaveApp {
                         .truncate()
                         .text_size(ts(12.))
                         .text_color(text_lo())
-                        .child(port.item.channel_name.clone()),
+                        .child(crate::i18n::channel_label(&port.item.channel_name)),
                 )
                 .when(can_flash, |tile| {
                     tile.child(self.flash_spot(
@@ -985,7 +985,7 @@ impl WaveApp {
                 n => localized_format!("{n} LEDs", "LED {n}개"),
             });
         }
-        facts.push(d.source.clone());
+        facts.push(tr(&d.source).to_owned());
         if let Some(t) = stats.filter(|_| self.running.is_some()) {
             facts.push(format!("{:.1} Hz", t.hz));
             facts.push(format!("{:.2} ms", t.write_ms));
@@ -1049,7 +1049,7 @@ impl WaveApp {
                                     .text_size(ts(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if off { text_lo() } else { text_hi() })
-                                    .child(d.name.clone()),
+                                    .child(crate::i18n::controller_label(&d.name, manual)),
                             )
                             .child(
                                 div()
@@ -1073,7 +1073,7 @@ impl WaveApp {
                             .children(facts.into_iter().map(|f| div().flex_none().child(f))),
                     )
                     .children(d.failed.clone().map(|why| {
-                        div().text_size(ts(12.)).text_color(coral()).child(why)
+                        div().text_size(ts(12.)).text_color(coral()).child(crate::i18n::diagnostic(&why))
                     })),
             );
 

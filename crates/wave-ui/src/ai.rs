@@ -125,7 +125,7 @@ fn parse(answer: &str) -> Result<StudioEffect, String> {
         .collect();
     let name = name.trim();
     Ok(StudioEffect {
-        name: if name.is_empty() { "AI effect" } else { name }.to_string(),
+        name: if name.is_empty() { crate::i18n::tr("AI effect") } else { name }.to_string(),
         layers,
         clock: 0.0,
     })

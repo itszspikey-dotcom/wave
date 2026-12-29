@@ -82,6 +82,209 @@ pub fn layer_label(text: &str) -> &str {
     }
 }
 
+/// Translates known first-party diagnostic wrappers while keeping opaque OS,
+/// driver and provider details byte-for-byte intact. Never use this for logic.
+pub fn diagnostic(text: &str) -> String {
+    diagnostic_for(
+        if is_korean() {
+            Language::Korean
+        } else {
+            Language::English
+        },
+        text,
+    )
+}
+
+fn diagnostic_for(language: Language, text: &str) -> String {
+    if language == Language::English {
+        return text.to_owned();
+    }
+    diagnostic_inner(text, 0)
+}
+
+fn diagnostic_inner(text: &str, depth: u8) -> String {
+    if depth >= 8 {
+        return text.to_owned();
+    }
+    const EXACT: &[&str] = &[
+        "LOCALAPPDATA is not set",
+        "SystemRoot is not set",
+        "use a JPG or PNG picture",
+        "An older startup task still starts Wave as administrator. Turn Start with Windows off and on again in Settings to replace it.",
+        "the old startup task could not be removed",
+        "OpenRGB sent something unexpected",
+        "OpenRGB closed the connection",
+        "OpenRGB sent a short packet",
+        "winget did not finish the install",
+        "not an OpenRGB device",
+        "OpenRGB no longer has this device",
+        "OpenRGB's device list changed",
+        "not a USB device",
+        "device is gone; scan again",
+        "Connected. Switch its devices on in Devices.",
+        "Starting OpenRGB…",
+        "OpenRGB is open without its server. Quit it and switch this on again, or press Start Server in its SDK Server tab.",
+        "OpenRGB was not found. Choose OpenRGB.exe, or get it from openrgb.org.",
+        "the AI did not send back an effect; try wording it differently",
+        "the AI took too long to answer",
+        "Claude Code is not installed on this PC",
+        "add your Gemini key first",
+        "Gemini gave no answer",
+        "Gemini sent an unreadable answer",
+        "that does not look like a key; copy it again from Google AI Studio",
+        "Windows could not encrypt the key",
+        "Key saved on this PC, encrypted.",
+        "Copy your key first, then click Paste key.",
+        "Key removed.",
+    ];
+    if EXACT.contains(&text) {
+        return translate(Language::Korean, text).to_owned();
+    }
+    // Wrapper messages are emitted by our source; keep the detail after the
+    // prefix, translating again only if it is another known first-party wrapper.
+    const PREFIXES: &[(&str, &str)] = &[
+        ("Start with Windows: ", "Windows 시작 시 실행: "),
+        ("autostart: ", "자동 시작: "),
+        ("photo: ", "사진: "),
+        ("studio: ", "스튜디오: "),
+        ("layout: ", "배치: "),
+        ("devices: ", "장치: "),
+        ("effect: ", "효과: "),
+        ("Claude: ", "Claude: "),
+        ("Gemini: ", "Gemini: "),
+        ("create config dir: ", "설정 폴더 만들기: "),
+        ("serialize layouts: ", "배치 데이터 직렬화: "),
+        ("write layouts.json: ", "layouts.json 쓰기: "),
+        ("OpenRGB is not answering: ", "OpenRGB가 응답하지 않음: "),
+        ("OpenRGB connection: ", "OpenRGB 연결: "),
+        ("could not start OpenRGB: ", "OpenRGB를 시작할 수 없음: "),
+        ("winget could not be run: ", "winget을 실행할 수 없음: "),
+        ("failed to spawn writer: ", "쓰기 작업을 시작하지 못함: "),
+        ("current_exe: ", "현재 실행 파일 경로 확인: "),
+        ("schtasks: ", "schtasks: "),
+        ("powershell: ", "PowerShell: "),
+    ];
+    for &(en, ko) in PREFIXES {
+        if let Some(detail) = text.strip_prefix(en) {
+            return format!("{ko}{}", diagnostic_inner(detail, depth + 1));
+        }
+    }
+    // Device names and combined error lists may contain punctuation themselves;
+    // leave the complete original list untouched. Each device's own reason is
+    // localized separately in its card.
+    if let Some(list) = text.strip_prefix("skipped ") {
+        return format!("건너뛴 장치: {list}");
+    }
+    for (en, ko) in [
+        (
+            "the startup entry could not be written (",
+            "자동 시작 항목을 기록할 수 없음 (",
+        ),
+        (
+            "the startup entry could not be removed (",
+            "자동 시작 항목을 제거할 수 없음 (",
+        ),
+        (
+            "HidD_SetFeature failed (err ",
+            "HidD_SetFeature 실패 (오류 ",
+        ),
+        (
+            "HidD_GetFeature failed (err ",
+            "HidD_GetFeature 실패 (오류 ",
+        ),
+        (
+            "HidD_SetOutputReport failed (err ",
+            "HidD_SetOutputReport 실패 (오류 ",
+        ),
+        ("ReadFile failed (err ", "ReadFile 실패 (오류 "),
+        ("WriteFile failed (err ", "WriteFile 실패 (오류 "),
+    ] {
+        if let Some(code) = text
+            .strip_prefix(en)
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            return format!("{ko}{code})");
+        }
+    }
+    if let Some(device) = text
+        .strip_prefix("device ")
+        .and_then(|rest| rest.strip_suffix(" missing from layout"))
+    {
+        return format!("장치 {device}가 배치에 없음");
+    }
+    text.to_owned()
+}
+
+fn numbered_suffix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let suffix = text.strip_prefix(prefix)?;
+    (!suffix.is_empty() && suffix.bytes().all(|ch| ch.is_ascii_digit())).then_some(suffix)
+}
+
+/// Display only: internal channel keys continue to use the original name.
+pub fn channel_label(name: &str) -> String {
+    channel_label_for(
+        if is_korean() {
+            Language::Korean
+        } else {
+            Language::English
+        },
+        name,
+    )
+}
+
+fn channel_label_for(language: Language, name: &str) -> String {
+    if language == Language::Korean {
+        if let Some(number) = numbered_suffix(name, "Channel ") {
+            return format!("채널 {number}");
+        }
+        if name == "LEDs" {
+            return "LED".to_owned();
+        }
+    }
+    name.to_owned()
+}
+
+/// The generic manually-added controller has a fixed model identifier; only
+/// its rendered name changes. Real device and vendor names remain untouched.
+pub fn controller_label(name: &str, manual: bool) -> String {
+    if manual && is_korean() {
+        if let Some(number) = numbered_suffix(name, "Other controller #") {
+            return format!("기타 컨트롤러 #{number}");
+        }
+    }
+    name.to_owned()
+}
+
+/// Chooses a localized default name for a new preset without overwriting an
+/// existing preset. The name is stored once and is not changed on locale switches.
+pub fn next_preset_name(start: usize, taken: impl Fn(&str) -> bool) -> String {
+    next_preset_name_for(
+        if is_korean() {
+            Language::Korean
+        } else {
+            Language::English
+        },
+        start,
+        taken,
+    )
+}
+
+fn next_preset_name_for(language: Language, start: usize, taken: impl Fn(&str) -> bool) -> String {
+    let mut n = start.max(1);
+    loop {
+        let name = if language == Language::Korean {
+            format!("사전 설정 {n}")
+        } else {
+            format!("Preset {n}")
+        };
+        if !taken(&name) {
+            return name;
+        }
+        // Existing names are a finite collection, not every possible usize.
+        n = n.wrapping_add(1).max(1);
+    }
+}
+
 pub fn translate(language: Language, text: &str) -> &str {
     if language == Language::English {
         return text;
@@ -402,6 +605,26 @@ pub fn translate(language: Language, text: &str) -> &str {
         "Red and green with snowy sparkles" => "눈처럼 반짝이는 빨간색과 초록색",
         "Plain colour" => "기본 단색",
         "Start simple and add your own" => "간단한 단색에서 시작하여 원하는 요소를 추가하세요.",
+        "LOCALAPPDATA is not set" => "LOCALAPPDATA 환경 변수가 설정되지 않았습니다.",
+        "SystemRoot is not set" => "SystemRoot 환경 변수가 설정되지 않았습니다.",
+        "use a JPG or PNG picture" => "JPG 또는 PNG 사진을 사용하세요.",
+        "An older startup task still starts Wave as administrator. Turn Start with Windows off and on again in Settings to replace it." => "이전 자동 시작 작업이 여전히 Wave를 관리자 권한으로 실행합니다. 설정에서 Windows 시작 시 실행 옵션을 껐다가 다시 켜서 교체하세요.",
+        "the old startup task could not be removed" => "이전 자동 시작 작업을 제거할 수 없습니다.",
+        "OpenRGB sent something unexpected" => "OpenRGB에서 예상하지 못한 데이터를 보냈습니다.",
+        "OpenRGB closed the connection" => "OpenRGB가 연결을 종료했습니다.",
+        "OpenRGB sent a short packet" => "OpenRGB에서 너무 짧은 패킷을 보냈습니다.",
+        "winget did not finish the install" => "winget이 설치를 완료하지 못했습니다.",
+        "not an OpenRGB device" => "OpenRGB 장치가 아닙니다.",
+        "OpenRGB no longer has this device" => "OpenRGB에서 이 장치를 더 이상 찾을 수 없습니다.",
+        "OpenRGB's device list changed" => "OpenRGB의 장치 목록이 변경되었습니다.",
+        "not a USB device" => "USB 장치가 아닙니다.",
+        "device is gone; scan again" => "장치 연결이 끊어졌습니다. 다시 검색하세요.",
+        "Added by you · no driver yet" => "직접 추가함 · 아직 드라이버 없음",
+        "Native Rust effect" => "네이티브 Rust 효과",
+        "Auto" => "자동 배치",
+        "Guided" => "단계별 설정",
+        "Default" => "기본 배치",
+        "AI effect" => "AI 효과",
         _ => text,
     }
 }
@@ -449,8 +672,41 @@ mod tests {
         assert_eq!(korean, "test 2개, 1.2");
         assert_eq!(evaluated, 1);
         assert_eq!(layer_label("Wave"), "파동");
+        assert_eq!(channel_label("Channel 6"), "채널 6");
+        assert_eq!(
+            diagnostic("devices: HidD_SetFeature failed (err 87)"),
+            "장치: HidD_SetFeature 실패 (오류 87)"
+        );
+        assert_eq!(next_preset_name(1, |_| false), "사전 설정 1");
+        assert_eq!(
+            controller_label("Other controller #3", true),
+            "기타 컨트롤러 #3"
+        );
+        assert_eq!(
+            controller_label("Other controller #3", false),
+            "Other controller #3"
+        );
+        let n = 2;
+        assert_eq!(
+            localized_format!("My effect {n}", "내 효과 {n}"),
+            "내 효과 2"
+        );
         assert_eq!(tr("Wave"), "Wave");
         follow_look(Some("en-US"));
+        assert_eq!(channel_label("Channel 6"), "Channel 6");
+        assert_eq!(
+            diagnostic("devices: HidD_SetFeature failed (err 87)"),
+            "devices: HidD_SetFeature failed (err 87)"
+        );
+        assert_eq!(next_preset_name(1, |_| false), "Preset 1");
+        assert_eq!(
+            controller_label("Other controller #3", true),
+            "Other controller #3"
+        );
+        assert_eq!(
+            localized_format!("My effect {n}", "내 효과 {n}"),
+            "My effect 2"
+        );
         let english = localized_format!("{name} {count}, {:.1}", "{name} {count}개, {:.1}", {
             evaluated += 1;
             1.25
@@ -468,6 +724,83 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn diagnostics_preserve_external_details_and_codes() {
+        let example =
+            "layout: write layouts.json: C:\\Wave\\state.json: access denied (os error 5)";
+        assert_eq!(diagnostic_for(Language::English, example), example);
+        assert_eq!(
+            diagnostic_for(Language::Korean, example),
+            "배치: layouts.json 쓰기: C:\\Wave\\state.json: access denied (os error 5)"
+        );
+        assert_eq!(
+            diagnostic_for(Language::Korean, "devices: HidD_SetFeature failed (err 87)"),
+            "장치: HidD_SetFeature 실패 (오류 87)"
+        );
+        assert_eq!(
+            diagnostic_for(
+                Language::Korean,
+                "autostart: the startup entry could not be written (5)"
+            ),
+            "자동 시작: 자동 시작 항목을 기록할 수 없음 (5)"
+        );
+        assert_eq!(
+            diagnostic_for(Language::Korean, "device usb:004a missing from layout"),
+            "장치 usb:004a가 배치에 없음"
+        );
+        assert_eq!(
+            diagnostic_for(Language::Korean, "Claude: the AI took too long to answer"),
+            "Claude: AI 응답 시간이 너무 길어 작업을 중단했습니다."
+        );
+        assert_eq!(
+            diagnostic_for(
+                Language::Korean,
+                "skipped Name: with punctuation; path: C:\\Wave"
+            ),
+            "건너뛴 장치: Name: with punctuation; path: C:\\Wave"
+        );
+        for unknown in [
+            "Access denied (os error 5)",
+            "Some device #2",
+            "Custom error: value",
+            "Save",
+        ] {
+            assert_eq!(diagnostic_for(Language::Korean, unknown), unknown);
+        }
+    }
+
+    #[test]
+    fn generated_channel_labels_do_not_change_arbitrary_names() {
+        assert_eq!(channel_label_for(Language::Korean, "Channel 12"), "채널 12");
+        assert_eq!(
+            channel_label_for(Language::English, "Channel 12"),
+            "Channel 12"
+        );
+        assert_eq!(channel_label_for(Language::Korean, "LEDs"), "LED");
+        for name in [
+            "Channel X",
+            "Channel 1 (custom)",
+            "My LED strip",
+            "Channel ",
+        ] {
+            assert_eq!(channel_label_for(Language::Korean, name), name);
+        }
+    }
+
+    #[test]
+    fn new_preset_names_never_overwrite_an_existing_name() {
+        let existing = ["Preset 2", "사전 설정 2", "사전 설정 3", "Preset 4"];
+        let taken = |name: &str| existing.contains(&name);
+        assert_eq!(
+            next_preset_name_for(Language::English, 2, taken),
+            "Preset 3"
+        );
+        assert_eq!(
+            next_preset_name_for(Language::Korean, 2, taken),
+            "사전 설정 4"
+        );
+    }
+
     #[test]
     fn fixed_strings_have_korean_and_keep_original_english() {
         for (en, ko) in [("Effects", "효과"), ("Settings", "설정"), ("On", "켜짐")] {
