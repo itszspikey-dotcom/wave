@@ -365,7 +365,7 @@ impl WaveApp {
         let shown = if typing {
             format!("{}▏", self.studio.wish)
         } else if self.studio.wish.is_empty() {
-            "Click and type, for example: slow purple waves with white sparks".into()
+            tr("Click and type, for example: slow purple waves with white sparks").into()
         } else {
             self.studio.wish.clone()
         };
@@ -386,7 +386,7 @@ impl WaveApp {
         }
         if provider == Provider::Gemini {
             who = if ai::has_gemini_key() {
-                who.child(button("st-key-drop", "Remove my key").on_click(cx.listener(
+                who.child(button("st-key-drop", tr("Remove my key")).on_click(cx.listener(
                     |this, _: &gpui::ClickEvent, _w, cx| {
                         ai::remove_gemini_key();
                         this.studio.ai_message = Some("Key removed.".into());
@@ -394,19 +394,19 @@ impl WaveApp {
                     },
                 )))
             } else {
-                who.child(button("st-key-paste", "Paste key").on_click(cx.listener(
+                who.child(button("st-key-paste", tr("Paste key")).on_click(cx.listener(
                     |this, _: &gpui::ClickEvent, _w, cx| this.paste_gemini_key(cx),
                 )))
             };
         }
         let note = match provider {
-            Provider::Claude => "Uses the Claude Code on this PC and counts towards your plan's limits.",
-            Provider::Gemini => "Needs a free key from aistudio.google.com: copy it, then Paste key.",
+            Provider::Claude => tr("Uses the Claude Code on this PC and counts towards your plan's limits."),
+            Provider::Gemini => tr("Needs a free key from aistudio.google.com: copy it, then Paste key."),
         };
         let make = if self.studio.thinking {
-            "Thinking…"
+            tr("Thinking…")
         } else {
-            "Make it"
+            tr("Make it")
         };
         div()
             .flex()
@@ -417,7 +417,7 @@ impl WaveApp {
                 div()
                     .text_size(ts(18.))
                     .text_color(text_hi())
-                    .child("Describe your effect"),
+                    .child(tr("Describe your effect")),
             )
             .child(
                 div()
@@ -459,12 +459,12 @@ impl WaveApp {
                     div()
                         .text_size(ts(12.))
                         .text_color(amber())
-                        .child(format!("That is the longest it can be: {WISH_LIMIT} characters.")),
+                        .child(localized_format!("That is the longest it can be: {WISH_LIMIT} characters.", "최대 {WISH_LIMIT}자까지 입력할 수 있습니다.")),
                 )
             })
             .child(div().text_size(ts(12.)).text_color(text_lo()).child(note))
             .when_some(self.studio.ai_message.clone(), |d, message| {
-                d.child(div().text_size(ts(12.)).text_color(amber()).child(message))
+                d.child(div().text_size(ts(12.)).text_color(amber()).child(tr(&message).to_owned()))
             })
     }
 
@@ -572,7 +572,7 @@ impl WaveApp {
     fn picker(&mut self, second: usize, colour: [u8; 3], cx: &mut Context<Self>) -> impl IntoElement {
         let [hue, saturation, value] = self.picker_position(second, colour);
         let mut column = div().flex().flex_col().gap(px(2.));
-        for (axis, label) in ["Colour", "Strength (left is white)", "Brightness"]
+        for (axis, label) in [tr("Colour"), tr("Strength (left is white)"), tr("Brightness")]
             .into_iter()
             .enumerate()
         {
@@ -674,13 +674,13 @@ impl WaveApp {
                             .text_size(ts(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
-                            .child(look.name),
+                            .child(tr(look.name)),
                     )
                     .child(
                         div()
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child(look.description),
+                            .child(tr(look.description)),
                     )
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                         if let Some(look) = looks().into_iter().nth(i) {
@@ -705,17 +705,17 @@ impl WaveApp {
                     .mt(px(10.))
                     .text_size(ts(18.))
                     .text_color(text_hi())
-                    .child("Or pick a look to start from"),
+                    .child(tr("Or pick a look to start from")),
             )
             .child(
                 div()
                     .text_size(ts(12.))
                     .text_color(text_mid())
-                    .child("It plays on your PC straight away. Then change anything you like."),
+                    .child(tr("It plays on your PC straight away. Then change anything you like.")),
             )
             .child(cards)
             .when(!self.studio.saved.is_empty(), |d| {
-                d.child(div().flex().child(button("st-back", "Back").on_click(cx.listener(
+                d.child(div().flex().child(button("st-back", tr("Back")).on_click(cx.listener(
                     |this, _: &gpui::ClickEvent, _w, cx| {
                         this.studio.choosing = false;
                         cx.notify();
@@ -880,20 +880,20 @@ impl WaveApp {
                 div()
                     .text_size(ts(18.))
                     .text_color(text_hi())
-                    .child(format!("Keep your changes to \"{name}\"?")),
+                    .child(localized_format!("Keep your changes to \"{name}\"?", "\"{name}\"의 변경 사항을 저장할까요?")),
             )
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .gap(px(8.))
-                    .child(button("st-keep", "Save them").on_click(cx.listener(
+                    .child(button("st-keep", tr("Save them")).on_click(cx.listener(
                         move |this, _: &gpui::ClickEvent, _w, cx| leave(this, true, cx),
                     )))
-                    .child(button("st-drop", "Don't save").on_click(cx.listener(
+                    .child(button("st-drop", tr("Don't save")).on_click(cx.listener(
                         move |this, _: &gpui::ClickEvent, _w, cx| leave(this, false, cx),
                     )))
-                    .child(button("st-stay", "Keep editing").on_click(cx.listener(
+                    .child(button("st-stay", tr("Keep editing")).on_click(cx.listener(
                         |this, _: &gpui::ClickEvent, _w, cx| {
                             this.studio.asking = None;
                             this.studio.choosing = false;
@@ -968,13 +968,13 @@ impl WaveApp {
         let mut layers = div().flex().flex_col().gap(px(2.));
         for (i, layer) in effect.layers.iter().enumerate().rev() {
             let [r, g, b] = layer.colour;
-            let eye = if layer.visible { "Shown" } else { "Hidden" };
+            let eye = if layer.visible { tr("Shown") } else { tr("Hidden") };
             let background =
                 i == 0 && matches!(layer.kind, LayerKind::Solid | LayerKind::Gradient);
             let label = if background {
-                "Background"
+                tr("Background")
             } else {
-                layer.kind.label()
+                crate::i18n::layer_label(layer.kind.label())
             };
             layers = layers.child(
                 div()
@@ -1013,7 +1013,7 @@ impl WaveApp {
             add = add.child(
                 button(
                     format!("st-add-{}", kind.label()),
-                    format!("+ {}", kind.label()),
+                    format!("+ {}", crate::i18n::layer_label(kind.label())),
                 )
                 .h_auto()
                 .py(px(4.))
@@ -1023,7 +1023,7 @@ impl WaveApp {
                     div()
                         .text_size(ts(11.))
                         .text_color(text_lo())
-                        .child(kind.description()),
+                        .child(tr(kind.description())),
                 )
                 .on_click(
                     cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
@@ -1057,18 +1057,18 @@ impl WaveApp {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(heading("MY EFFECTS"))
+            .child(heading(tr("MY EFFECTS")))
             .child(mine)
-            .child(button("st-new", "+ New effect").on_click(cx.listener(
+            .child(button("st-new", tr("+ New effect")).on_click(cx.listener(
                 |this, _: &gpui::ClickEvent, _w, cx| {
                     this.studio.choosing = true;
                     cx.notify();
                 },
             )))
             .when(!self.studio.choosing && self.studio.asking.is_none(), |d| {
-                d.child(heading("WHAT'S IN THIS EFFECT (TOP IS IN FRONT)"))
+                d.child(heading(tr("WHAT'S IN THIS EFFECT (TOP IS IN FRONT)")))
                     .child(layers)
-                    .child(heading("ADD SOMETHING"))
+                    .child(heading(tr("ADD SOMETHING")))
                     .child(add)
             })
     }
@@ -1106,14 +1106,14 @@ impl WaveApp {
             .bg(rgb(0x000000));
 
         let save = if self.studio.dirty || self.studio.saved_as.is_none() {
-            "Save"
+            tr("Save")
         } else {
-            "Saved"
+            tr("Saved")
         };
         let delete = if self.studio.confirm_delete {
-            "Click again to delete"
+            tr("Click again to delete")
         } else {
-            "Delete"
+            tr("Delete")
         };
         div()
             .flex_1()
@@ -1140,7 +1140,7 @@ impl WaveApp {
                                 cx.notify();
                             })),
                     )
-                    .child(button("st-play", if live { "On your PC" } else { "Show on my PC" }).on_click(
+                    .child(button("st-play", if live { tr("On your PC") } else { tr("Show on my PC") }).on_click(
                         cx.listener(|this, _: &gpui::ClickEvent, _w, cx| this.play_draft(cx)),
                     ))
                     .child(button("st-save", save).on_click(cx.listener(
@@ -1167,7 +1167,7 @@ impl WaveApp {
                 ),
             )
             .child(div().text_size(ts(11.5)).text_color(text_lo()).child(
-                "This is your effect spread across the whole PC. Click the name to rename it.",
+                tr("This is your effect spread across the whole PC. Click the name to rename it."),
             ))
     }
 
@@ -1221,7 +1221,7 @@ impl WaveApp {
             .flex_col()
             .gap(px(6.));
         let Some(layer) = layer else {
-            return panel.child(heading("ADD SOMETHING TO BEGIN"));
+            return panel.child(heading(tr("ADD SOMETHING TO BEGIN")));
         };
 
         let swatches = |second: bool, current: [u8; 3], cx: &mut Context<Self>| {
@@ -1262,33 +1262,33 @@ impl WaveApp {
                     .text_size(ts(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(text_hi())
-                    .child(kind.label()),
+                    .child(crate::i18n::layer_label(kind.label())),
             )
             .child(
                 div()
                     .text_size(ts(12.))
                     .text_color(text_lo())
-                    .child(kind.description()),
+                    .child(tr(kind.description())),
             )
-            .child(heading("COLOUR"))
+            .child(heading(tr("COLOUR")))
             .child(swatches(false, layer.colour, cx))
             .child(self.picker(0, layer.colour, cx));
         if kind.has_second_colour() {
             panel = panel
-                .child(heading("SECOND COLOUR"))
+                .child(heading(tr("SECOND COLOUR")))
                 .child(swatches(true, layer.second, cx))
                 .child(self.picker(1, layer.second, cx));
         }
         if kind == LayerKind::Comet {
             let bounce = if layer.bounce {
-                "Bounce at the edges: On"
+                tr("Bounce at the edges: On")
             } else {
-                "Bounce at the edges: Off"
+                tr("Bounce at the edges: Off")
             };
             let trail = if layer.own_trail {
-                "Own trail colour: On"
+                tr("Own trail colour: On")
             } else {
-                "Own trail colour: Off"
+                tr("Own trail colour: Off")
             };
             panel = panel.child(button("st-trail", trail).on_click(cx.listener(
                 |this, _: &gpui::ClickEvent, _w, cx| {
@@ -1297,7 +1297,7 @@ impl WaveApp {
             )));
             if layer.own_trail {
                 panel = panel
-                    .child(heading("TRAIL COLOUR"))
+                    .child(heading(tr("TRAIL COLOUR")))
                     .child(swatches(true, layer.second, cx))
                     .child(self.picker(1, layer.second, cx));
             }
@@ -1307,14 +1307,14 @@ impl WaveApp {
                         this.edit_layer(|l| l.bounce = !l.bounce, cx);
                     },
                 )))
-                .child(heading("HOW SOFT IT IS"))
+                .child(heading(tr("HOW SOFT IT IS")))
                 .child(self.slider(10, layer.blur, cx));
         }
         if kind == LayerKind::Targets {
             let mut shapes = div().flex().flex_row().gap(px(4.));
             for (shape, label) in [(Shape::Dot, "Dots"), (Shape::Triangle, "Triangles")] {
                 shapes = shapes.child(
-                    button(format!("st-shape-{label}"), label)
+                    button(format!("st-shape-{label}"), tr(label))
                         .flex_1()
                         .when(layer.shape == shape, |d| d.bg(row_selected()))
                         .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
@@ -1323,9 +1323,9 @@ impl WaveApp {
                 );
             }
             let found = if layer.reveal {
-                "Found by the radar: On"
+                tr("Found by the radar: On")
             } else {
-                "Found by the radar: Off"
+                tr("Found by the radar: Off")
             };
             let has_radar = self
                 .studio
@@ -1334,11 +1334,11 @@ impl WaveApp {
                 .iter()
                 .any(|l| l.visible && l.kind == LayerKind::Radar);
             panel = panel
-                .child(heading("HOW MANY"))
+                .child(heading(tr("HOW MANY")))
                 .child(self.slider(8, layer.amount, cx))
-                .child(heading("HOW RANDOM"))
+                .child(heading(tr("HOW RANDOM")))
                 .child(self.slider(9, layer.randomness, cx))
-                .child(heading("SHAPE"))
+                .child(heading(tr("SHAPE")))
                 .child(shapes)
                 .child(button("st-reveal", found).on_click(cx.listener(
                     |this, _: &gpui::ClickEvent, _w, cx| {
@@ -1350,22 +1350,22 @@ impl WaveApp {
                         div()
                             .text_size(ts(11.))
                             .text_color(amber())
-                            .child("Add a Radar for this to work."),
+                            .child(tr("Add a Radar for this to work.")),
                     )
                 });
         }
         if kind.has_speed() {
             panel = panel
                 .child(heading(if kind == LayerKind::Targets {
-                    "HOW OFTEN NEW ONES APPEAR"
+                    tr("HOW OFTEN NEW ONES APPEAR")
                 } else {
-                    "SPEED"
+                    tr("SPEED")
                 }))
                 .child(self.slider(0, layer.speed, cx));
         }
         if kind.has_size() {
             panel = panel
-                .child(heading(kind.size_label()))
+                .child(heading(tr(kind.size_label())))
                 .child(self.slider(1, layer.size, cx));
         }
         if kind.has_direction() {
@@ -1377,7 +1377,7 @@ impl WaveApp {
                 (Direction::Down, "Down"),
             ] {
                 row = row.child(
-                    button(format!("st-dir-{label}"), label)
+                    button(format!("st-dir-{label}"), tr(label))
                         .flex_1()
                         .when(layer.direction == direction, |d| d.bg(row_selected()))
                         .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
@@ -1385,11 +1385,11 @@ impl WaveApp {
                         })),
                 );
             }
-            panel = panel.child(heading("DIRECTION")).child(row);
+            panel = panel.child(heading(tr("DIRECTION"))).child(row);
         }
 
         let shift = |up: bool, label: &'static str, cx: &mut Context<Self>| {
-            button(format!("st-{label}"), label).flex_1().on_click(cx.listener(
+            button(format!("st-{label}"), tr(label)).flex_1().on_click(cx.listener(
                 move |this, _: &gpui::ClickEvent, _w, cx| {
                     this.edit_draft(
                         |e, selected| {
@@ -1409,7 +1409,7 @@ impl WaveApp {
             ))
         };
         panel
-            .child(heading("ORDER"))
+            .child(heading(tr("ORDER")))
             .child(
                 div()
                     .flex()
@@ -1418,7 +1418,7 @@ impl WaveApp {
                     .child(shift(true, "Bring forward", cx))
                     .child(shift(false, "Send back", cx)),
             )
-            .child(button("st-remove", "Remove this").on_click(cx.listener(
+            .child(button("st-remove", tr("Remove this")).on_click(cx.listener(
                 |this, _: &gpui::ClickEvent, _w, cx| {
                     this.edit_draft(
                         |e, selected| {

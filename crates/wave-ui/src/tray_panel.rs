@@ -5,6 +5,7 @@
 //! it loses focus or on Escape.
 
 use crate::theme::ts;
+use crate::i18n::tr;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
@@ -59,6 +60,7 @@ pub fn panel_height(favorites: usize) -> f32 {
 #[derive(Clone, Default)]
 pub struct PanelState {
     pub running: Option<String>,
+    pub running_label: Option<String>,
     pub resume: Option<String>,
     pub favorites: Vec<(String, String)>,
     pub fps: u32,
@@ -195,9 +197,9 @@ impl Render for TrayPanel {
         let s = self.app.read(cx).panel_state();
         let running = s.running.is_some();
 
-        let status = match &s.running {
-            Some(name) => format!("Playing · {name}"),
-            None => "Idle".to_string(),
+        let status = match &s.running_label {
+            Some(name) => localized_format!("Playing · {name}", "실행 중 · {name}"),
+            None => tr("Idle").to_string(),
         };
         let header = div()
             .flex()
@@ -213,10 +215,10 @@ impl Render for TrayPanel {
             );
 
         let now_name = s
-            .running
+            .running_label
             .clone()
             .or(s.resume.clone())
-            .unwrap_or_else(|| "Nothing played yet".to_string());
+            .unwrap_or_else(|| tr("Nothing played yet").to_string());
         let can_toggle = running || s.resume.is_some();
         let action = div()
             .id("tp-toggle")
@@ -239,7 +241,7 @@ impl Render for TrayPanel {
                         this.app.update(cx, |app, cx| app.toggle_playback(cx));
                     }))
             })
-            .child(if running { "Stop" } else { "Resume" });
+            .child(if running { tr("Stop") } else { tr("Resume") });
         let now = div()
             .flex()
             .items_center()
@@ -260,9 +262,9 @@ impl Render for TrayPanel {
                             .text_size(ts(11.))
                             .text_color(text_dim())
                             .child(if running {
-                                "NOW PLAYING"
+                                tr("NOW PLAYING")
                             } else {
-                                "LAST EFFECT"
+                                tr("LAST EFFECT")
                             }),
                     )
                     .child(
@@ -279,7 +281,7 @@ impl Render for TrayPanel {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(section("FAVORITES"));
+            .child(section(tr("FAVORITES")));
         if s.favorites.is_empty() {
             favs = favs.child(
                 div()
@@ -288,11 +290,16 @@ impl Render for TrayPanel {
                     .items_center()
                     .text_size(ts(12.))
                     .text_color(text_lo())
-                    .child("Star effects in Wave to pin them here."),
+                    .child(tr("Star effects in Wave to pin them here.")),
             );
         }
         for (i, (key, title)) in s.favorites.iter().take(MAX_FAVORITES).enumerate() {
             let active = s.running.as_deref() == Some(title.as_str());
+            let display_title = if key.starts_with("native:") {
+                tr(title).to_owned()
+            } else {
+                title.clone()
+            };
             let key = key.clone();
             favs = favs.child(
                 div()
@@ -319,7 +326,7 @@ impl Render for TrayPanel {
                         div()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .child(title.clone()),
+                            .child(display_title),
                     )
                     .when(active, |d| {
                         d.child(div().text_size(ts(11.)).text_color(cyan()).child("●"))
@@ -375,7 +382,7 @@ impl Render for TrayPanel {
                     .on_hover(cx.listener(move |this, over: &bool, _window, cx| {
                         this.set_hover(kind, *over, cx);
                     }))
-                    .child(kind.title())
+                    .child(tr(kind.title()))
                     .child(strip),
             );
         }
@@ -383,7 +390,7 @@ impl Render for TrayPanel {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(section("EFFECTS"))
+            .child(section(tr("EFFECTS")))
             .child(themes);
 
         let mut swatch_row = div().flex().gap(px(3.));
@@ -415,7 +422,7 @@ impl Render for TrayPanel {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(section("SOLID"))
+            .child(section(tr("SOLID")))
             .child(swatch_row);
 
         let mut cap_row = div().flex().gap(px(4.));
@@ -449,7 +456,7 @@ impl Render for TrayPanel {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(section("FRAME CAP"))
+            .child(section(tr("FRAME CAP")))
             .child(cap_row);
 
         let footer = div()
@@ -473,7 +480,7 @@ impl Render for TrayPanel {
                         this.dismiss(window, cx);
                         this.app.update(cx, |app, cx| app.open_main(cx));
                     }))
-                    .child("Open Wave"),
+                    .child(tr("Open Wave")),
             )
             .child(
                 div()
@@ -490,7 +497,7 @@ impl Render for TrayPanel {
                     .on_click(cx.listener(|_this, _: &ClickEvent, _window, cx| {
                         cx.quit();
                     }))
-                    .child("Quit"),
+                    .child(tr("Quit")),
             );
 
         let background = if self.glass {

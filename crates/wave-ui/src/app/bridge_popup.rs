@@ -74,30 +74,30 @@ impl WaveApp {
         let step = self.bridge_popup.as_ref()?;
         let (title, text) = match step {
             BridgeStep::Offer => (
-                "Don't see all your devices?",
-                "Wave supports only a few devices by itself. For the rest it can use \
-                 OpenRGB, a free open-source app, as a bridge."
+                tr("Don't see all your devices?"),
+                tr("Wave supports only a few devices by itself. For the rest it can use \
+                 OpenRGB, a free open-source app, as a bridge.")
                     .to_string(),
             ),
             BridgeStep::AlreadyOn => (
-                "Still missing a device?",
-                "OpenRGB is already on. Open OpenRGB itself: if the device is not there \
-                 either, it is not supported yet. Some devices need it run as administrator."
+                tr("Still missing a device?"),
+                tr("OpenRGB is already on. Open OpenRGB itself: if the device is not there \
+                 either, it is not supported yet. Some devices need it run as administrator.")
                     .to_string(),
             ),
             BridgeStep::NeedsInstall => (
-                "OpenRGB is not installed",
-                "Wave can install it with winget, Windows' package manager. Windows may \
-                 ask for permission. Installing accepts winget's source terms."
+                tr("OpenRGB is not installed"),
+                tr("Wave can install it with winget, Windows' package manager. Windows may \
+                 ask for permission. Installing accepts winget's source terms.")
                     .to_string(),
             ),
             BridgeStep::Installing => (
-                "Installing OpenRGB…",
-                "This can take a minute. Answer Windows if it asks for permission.".to_string(),
+                tr("Installing OpenRGB…"),
+                tr("This can take a minute. Answer Windows if it asks for permission.").to_string(),
             ),
             BridgeStep::Failed(why) => (
-                "OpenRGB was not installed",
-                format!("{why}. You can get it from openrgb.org, then try again."),
+                tr("OpenRGB was not installed"),
+                localized_format!("{why}. You can get it from openrgb.org, then try again.", "{why}. openrgb.org에서 다운로드한 후 다시 시도하세요."),
             ),
         };
         let close = |id: &str, label: &'static str, cx: &mut Context<Self>| {
@@ -113,21 +113,21 @@ impl WaveApp {
         };
         let buttons = match step {
             BridgeStep::Offer => vec![
-                primary("bridge-use", "Use OpenRGB")
+                primary("bridge-use", tr("Use OpenRGB"))
                     .on_click(cx.listener(|this, _, _w, cx| this.use_openrgb(cx))),
-                close("bridge-later", "Not now", cx),
+                close("bridge-later", tr("Not now"), cx),
             ],
             BridgeStep::NeedsInstall => vec![
-                primary("bridge-install", "Install OpenRGB")
+                primary("bridge-install", tr("Install OpenRGB"))
                     .on_click(cx.listener(|this, _, _w, cx| this.install_openrgb(cx))),
-                close("bridge-later", "Not now", cx),
+                close("bridge-later", tr("Not now"), cx),
             ],
-            BridgeStep::AlreadyOn => vec![close("bridge-later", "Close", cx)],
+            BridgeStep::AlreadyOn => vec![close("bridge-later", tr("Close"), cx)],
             BridgeStep::Installing => Vec::new(),
             BridgeStep::Failed(_) => vec![
-                primary("bridge-get", "Open openrgb.org")
+                primary("bridge-get", tr("Open openrgb.org"))
                     .on_click(|_, _, cx| cx.open_url("https://openrgb.org")),
-                close("bridge-later", "Close", cx),
+                close("bridge-later", tr("Close"), cx),
             ],
         };
         Some(

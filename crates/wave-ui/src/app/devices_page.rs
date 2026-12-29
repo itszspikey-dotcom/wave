@@ -88,7 +88,7 @@ impl Render for LiftedRow {
                             .flex()
                             .justify_center()
                             .text_color(text_hi())
-                            .child(format!("{} LEDs", d.leds)),
+                            .child(localized_format!("{} LEDs", "LED {}개", d.leds)),
                     )
                     .child(step("+1"))
                     .child(step("+10")),
@@ -96,7 +96,7 @@ impl Render for LiftedRow {
             .when(d.can_flash, |row| {
                 row.child(flash_button("lifted-flash".to_string(), true))
             })
-            .child(remove_button("lifted-remove".to_string()).child("Remove"))
+            .child(remove_button("lifted-remove".to_string()).child(tr("Remove")))
     }
 }
 
@@ -238,9 +238,9 @@ impl WaveApp {
             .filter(|t| typing && t.port == key && t.id == id && t.name == is_name);
         let label = match now {
             Some(t) if is_name => format!("{}|", t.text),
-            Some(t) if !t.text.is_empty() => format!("{}| LEDs", t.text),
+            Some(t) if !t.text.is_empty() => localized_format!("{}| LEDs", "LED {}|개", t.text),
             _ if is_name => device.name.clone(),
-            _ => format!("{} LEDs", device.leds),
+            _ => localized_format!("{} LEDs", "LED {}개", device.leds),
         };
         let kind = if is_name { "name" } else { "count" };
         div()
@@ -420,7 +420,7 @@ impl WaveApp {
         let key = key.to_string();
         quiet_button(id)
             .text_color(cyan())
-            .child(if open { "Done" } else { "+ Add" })
+            .child(if open { tr("Done") } else { tr("+ Add") })
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                 this.toggle_adding(&key, cx)
             }))
@@ -455,13 +455,13 @@ impl WaveApp {
                             div()
                                 .text_size(ts(12.))
                                 .text_color(text_hi())
-                                .child(kind),
+                                .child(tr(kind)),
                         )
                         .child(
                             div()
                                 .text_size(ts(11.))
                                 .text_color(text_dim())
-                                .child(format!("{leds} LEDs")),
+                                .child(localized_format!("{leds} LEDs", "LED {leds}개")),
                         ),
                 )
                 .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
@@ -471,20 +471,20 @@ impl WaveApp {
         let name = &port.item.channel_name;
         let (title, hint) = if room == 0 {
             (
-                format!("{name} is full"),
-                "Lower an LED count or remove something to make room.",
+                localized_format!("{name} is full", "{name}에 여유 공간이 없음"),
+                tr("Lower an LED count or remove something to make room."),
             )
         } else if can_flash {
             (
-                format!("What is plugged into {name}?"),
-                "Add them in the order they are connected. Not sure? Press Flash and look. \
-                 The LED count can be changed afterwards.",
+                localized_format!("What is plugged into {name}?", "{name}에 무엇이 연결되어 있나요?"),
+                tr("Add them in the order they are connected. Not sure? Press Flash and look. \
+                 The LED count can be changed afterwards."),
             )
         } else {
             (
-                format!("What is plugged into {name}?"),
-                "Add them in the order they are connected. The LED count can be changed \
-                 afterwards.",
+                localized_format!("What is plugged into {name}?", "{name}에 무엇이 연결되어 있나요?"),
+                tr("Add them in the order they are connected. The LED count can be changed \
+                 afterwards."),
             )
         };
         div()
@@ -632,7 +632,7 @@ impl WaveApp {
             })
             .child(
                 remove_button(format!("remove-{key}-{id}"))
-                    .child("Remove")
+                    .child(tr("Remove"))
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                         this.change_ports(cx, |cfg| cfg.remove_port_device(&gone_key, &gone_id));
                     })),
@@ -748,7 +748,7 @@ impl WaveApp {
                     .flex_none()
                     .text_size(ts(11.5))
                     .text_color(text_lo())
-                    .child(format!("{} of {max} LEDs", port.used)),
+                    .child(localized_format!("{} of {max} LEDs", "LED {} / {max}개", port.used)),
             )
             .when(can_flash, |row| {
                 row.child(self.flash_spot(
@@ -851,7 +851,7 @@ impl WaveApp {
                     div()
                         .text_size(ts(11.5))
                         .text_color(text_dim())
-                        .child("Channels with nothing added yet"),
+                        .child(tr("Channels with nothing added yet")),
                 )
                 .child(div().flex().flex_wrap().gap(px(8.)).children(tiles))
                 .children(
@@ -883,11 +883,11 @@ impl WaveApp {
                         .pr(px(6.))
                         .text_size(ts(12.))
                         .text_color(text_lo())
-                        .child(format!("{count} of {max} channels")),
+                        .child(localized_format!("{count} of {max} channels", "채널 {count} / {max}개")),
                 )
                 .when(count < max, |row| {
                     row.child(
-                        button("add-channel", "+ Add channel")
+                        button("add-channel", tr("+ Add channel"))
                             .text_color(cyan())
                             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                                 if let Some(d) = this.state.added.iter_mut().find(|d| d.id == id) {
@@ -899,7 +899,7 @@ impl WaveApp {
                 })
                 .when(count > 0, |row| {
                     row.child(
-                        button("drop-channel", "Remove last channel").on_click(cx.listener(
+                        button("drop-channel", tr("Remove last channel")).on_click(cx.listener(
                             move |this, _: &gpui::ClickEvent, _w, cx| {
                                 if let Some(d) = this.state.added.iter_mut().find(|d| d.id == id) {
                                     d.channels = d.channels.saturating_sub(1);
@@ -913,7 +913,7 @@ impl WaveApp {
                 .child(div().flex_1())
                 .child(
                     remove_button(format!("drop-device-{id}"))
-                        .child("Remove controller")
+                        .child(tr("Remove controller"))
                         .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                             this.state.added.retain(|d| d.id != id);
                             this.state.collapsed.remove(&format!("added:{id}"));
@@ -947,26 +947,26 @@ impl WaveApp {
         let errors = stats.map_or(0, |t| t.errors);
 
         let (state, state_colour) = if failed {
-            ("Failed".to_string(), coral())
+            (tr("Failed").to_string(), coral())
         } else if manual {
-            ("No driver".to_string(), text_dim())
+            (tr("No driver").to_string(), text_dim())
         } else if off {
-            ("Off".to_string(), text_dim())
+            (tr("Off").to_string(), text_dim())
         } else if errors > 0 {
-            (format!("Err ({errors})"), coral())
+            (localized_format!("Err ({errors})", "오류 ({errors})"), coral())
         } else {
-            ("Online".to_string(), sage())
+            (tr("Online").to_string(), sage())
         };
         let kind = match d.kind.as_str() {
-            "lightingcontroller" => "Controller",
-            "ram" => "Memory",
+            "lightingcontroller" => tr("Controller"),
+            "ram" => tr("Memory"),
             "gpu" => "GPU",
-            "motherboard" => "Motherboard",
-            "cooler" => "Cooler",
-            "ledstrip" => "LED strip",
-            "keyboard" => "Keyboard",
-            "mouse" => "Mouse",
-            "other" => "Device",
+            "motherboard" => tr("Motherboard"),
+            "cooler" => tr("Cooler"),
+            "ledstrip" => tr("LED strip"),
+            "keyboard" => tr("Keyboard"),
+            "mouse" => tr("Mouse"),
+            "other" => tr("Device"),
             other => other,
         };
         // An empty channel counts as one LED elsewhere; here only real ones do.
@@ -974,15 +974,15 @@ impl WaveApp {
         let mut facts = vec![kind.to_string()];
         if !off {
             if !ports.is_empty() {
-                facts.push(format!(
-                    "{} of {} channels in use",
+                facts.push(localized_format!(
+                    "{} of {} channels in use", "채널 {} / {}개 사용 중",
                     ports.len() - empty,
                     ports.len()
                 ));
             }
             facts.push(match d.leds.saturating_sub(empty) {
-                1 => "1 LED".to_string(),
-                n => format!("{n} LEDs"),
+                1 => tr("1 LED").to_string(),
+                n => localized_format!("{n} LEDs", "LED {n}개"),
             });
         }
         facts.push(d.source.clone());
@@ -1165,7 +1165,7 @@ impl WaveApp {
             .filter(|&&(model, _)| model != "Nollie 8" || !detected)
             .map(|&(model, _)| {
                 text_button(format!("add-device-{model}"))
-                    .child(format!("+ {model}"))
+                    .child(format!("+ {}", tr(model)))
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
                         this.state.add_device(model);
                         this.adding_controller = false;
@@ -1189,8 +1189,8 @@ impl WaveApp {
                     .text_size(ts(12.))
                     .text_color(text_lo())
                     .child(
-                        "Wave finds the controllers it can light by itself. One added here can be \
-                         planned in Layout, but it does not light up yet.",
+                        tr("Wave finds the controllers it can light by itself. One added here can be \
+                         planned in Layout, but it does not light up yet."),
                     ),
             )
             .children(models)
@@ -1247,20 +1247,20 @@ impl WaveApp {
                                             .text_size(ts(18.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_hi())
-                                            .child("Devices"),
+                                            .child(tr("Devices")),
                                     )
                                     .child(
                                         div()
                                             .text_size(ts(12.5))
                                             .text_color(text_lo())
-                                            .child(format!("{connected} connected")),
+                                            .child(localized_format!("{connected} connected", "{connected}개 연결됨")),
                                     ),
                             )
                             .child(
                                 div()
                                     .text_size(ts(12.))
                                     .text_color(text_dim())
-                                    .child("Press Flash to make something blink and see which one it is."),
+                                    .child(tr("Press Flash to make something blink and see which one it is.")),
                             )
                             .child(
                                 div()
@@ -1268,7 +1268,7 @@ impl WaveApp {
                                     .text_size(ts(12.))
                                     .text_color(cyan())
                                     .cursor(CursorStyle::PointingHand)
-                                    .child("Missing a device?")
+                                    .child(tr("Missing a device?"))
                                     .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                                         this.open_bridge_popup(cx)
                                     })),
@@ -1277,9 +1277,9 @@ impl WaveApp {
                     .child(
                         text_button("add-controller".into())
                             .child(if self.adding_controller {
-                                "Cancel"
+                                tr("Cancel")
                             } else {
-                                "+ Add controller"
+                                tr("+ Add controller")
                             })
                             .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                                 this.adding_controller = !this.adding_controller;
@@ -1288,7 +1288,7 @@ impl WaveApp {
                     )
                     .child(
                         text_button("rescan-devices".into())
-                            .child("Rescan")
+                            .child(tr("Rescan"))
                             .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                                 this.error = None;
                                 this.runtime.send(Command::Rescan);
@@ -1324,8 +1324,8 @@ impl WaveApp {
                                         .text_size(ts(12.5))
                                         .text_color(text_lo())
                                         .child(
-                                            "No lighting devices found. Connect one and press \
-                                             Rescan.",
+                                            tr("No lighting devices found. Connect one and press \
+                                             Rescan."),
                                         ),
                                 )
                             }),
@@ -1347,7 +1347,7 @@ impl WaveApp {
                             .flex_none()
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child("Hardware output"),
+                            .child(tr("Hardware output")),
                     )
                     .child(
                         div()
@@ -1371,7 +1371,7 @@ fn flash_button(id: String, enabled: bool) -> gpui::Stateful<gpui::Div> {
         .px(px(9.))
         .h(px(24.))
         .text_size(ts(11.5))
-        .child("Flash")
+        .child(tr("Flash"))
 }
 
 /// A button with an outline.
@@ -1431,7 +1431,7 @@ fn power_switch(index: usize, on: bool, enabled: bool) -> gpui::Stateful<gpui::D
         .text_size(ts(11.5))
         .text_color(if on && enabled { text_mid() } else { text_dim() })
         .when(enabled, |s| s.cursor(CursorStyle::PointingHand))
-        .child(if on { "On" } else { "Off" })
+        .child(if on { tr("On") } else { tr("Off") })
         .child(
             div()
                 .w(px(32.))

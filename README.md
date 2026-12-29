@@ -58,7 +58,10 @@ quit it from the tray and run it as administrator.
 Wave is in the RustyFiles add-on list.
 
 With RustyFiles' `look.json` present, Wave follows its theme, colours, accent,
-font, text size, window material and HyperGlass. Wave is in English only.
+font, text size, window material and HyperGlass. Wave supports English and Korean for its main interface, and follows the
+RustyFiles language setting. Standalone Wave can be started with `--lang ko-KR`.
+Unsupported languages fall back to English. Device/model names, saved effect
+and layout names, and raw driver diagnostics are not translated.
 
 ## What it changes on your PC
 

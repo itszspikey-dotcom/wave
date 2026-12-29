@@ -1,6 +1,5 @@
 //! RustyFiles' look (`look.json`), followed when Wave runs as one of its
-//! add-ons. Without the file Wave keeps its own themes. Wave is in English only,
-//! so the language is not read.
+//! add-ons. Without the file Wave keeps its own themes and language fallback.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,6 +16,8 @@ pub struct Look {
     pub theme: String,
     pub accent: String,
     pub font: String,
+    #[serde(default, deserialize_with = "read_language")]
+    pub language: Option<String>,
     pub material: String,
     /// Percent of the usual text size.
     pub text_percent: f32,
@@ -52,6 +53,13 @@ impl Look {
     pub fn is_light(&self) -> bool {
         self.theme == "light"
     }
+}
+
+fn read_language<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_str().map(str::to_owned))
 }
 
 fn parse(text: &str) -> Option<Look> {
@@ -118,9 +126,6 @@ fn path() -> Option<PathBuf> {
 
 /// Reads the file again if it changed. True when there is a new look.
 pub fn reload() -> bool {
-    if OVERRIDDEN.load(Ordering::Relaxed) {
-        return false;
-    }
     let Some(path) = path() else { return false };
     let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
         return false;
@@ -133,6 +138,10 @@ pub fn reload() -> bool {
         return false;
     };
     *seen = Some(modified);
+    crate::i18n::follow_look(look.language.as_deref());
+    if OVERRIDDEN.load(Ordering::Relaxed) {
+        return false;
+    }
     *LOOK.write().unwrap_or_else(PoisonError::into_inner) = Some(look);
     true
 }
@@ -153,13 +162,18 @@ mod tests {
     #[test]
     fn a_look_file_reads_and_unknown_fields_are_ignored() {
         let look = parse(
-            "\u{feff}{\"version\":1,\"theme\":\"light\",\"accent\":\"#29F7FF\",\"glass\":null,\
+            "\u{feff}{\"version\":1,\"theme\":\"light\",\"language\":\"ko-KR\",\"accent\":\"#29F7FF\",\"glass\":null,\
              \"new\":3,\"colors\":{\"window\":\"#20202066\",\"card\":\"#2C2C2C\",\"text\":\"red\"}}",
         )
         .unwrap();
         assert!(look.is_light());
+        assert_eq!(look.language.as_deref(), Some("ko-KR"));
         assert_eq!(look.colour("window"), Some(gpui::rgba(0x20202066)));
         assert_eq!(look.colour("card"), Some(gpui::rgb(0x2C2C2C)));
         assert_eq!(look.colour("text"), None);
+        let malformed_language = parse(r#"{"theme":"light","language":42}"#).unwrap();
+        assert!(malformed_language.is_light());
+        assert_eq!(malformed_language.language, None);
+        assert_eq!(parse(r#"{"theme":"light"}"#).unwrap().language, None);
     }
 }

@@ -310,7 +310,7 @@ fn write_tip(nid: &mut NOTIFYICONDATAW, text: &str) {
 fn tip_text(menu: &TrayMenu) -> String {
     match &menu.running {
         Some(name) => format!("Wave RGB · {name}"),
-        None => "Wave RGB · idle".to_string(),
+        None => crate::i18n::tr("Wave RGB · idle").to_string(),
     }
 }
 
