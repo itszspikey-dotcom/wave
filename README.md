@@ -33,6 +33,11 @@ Studio and lays out devices.
 ([join the server](https://discord.gg/rustyfiles)), or
 [open an issue](https://github.com/itszspikey-dotcom/wave/issues).
 
+## Support Wave
+
+Wave is free. If you would like to support me, you can
+[buy me a coffee](https://buymeacoffee.com/itspikey).
+
 ## More devices through OpenRGB
 
 Click **Missing a device?** on the Devices page, which can also install OpenRGB
