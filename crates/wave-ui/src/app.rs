@@ -3,6 +3,7 @@
 //! docked inspector, and real GPU-painted vector line/area charts.
 
 use crate::theme::ts;
+use crate::i18n::tr;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -173,6 +174,13 @@ impl EffectRow {
         }
     }
 
+    fn display_title(&self) -> &str {
+        match self {
+            EffectRow::Native { title, .. } => tr(title),
+            EffectRow::Studio { name, .. } => name,
+        }
+    }
+
     fn publisher(&self) -> &str {
         match self {
             EffectRow::Native { .. } => "Wave",
@@ -180,10 +188,17 @@ impl EffectRow {
         }
     }
 
+    fn display_publisher(&self) -> &str {
+        match self {
+            EffectRow::Native { .. } => "Wave",
+            EffectRow::Studio { .. } => tr("You"),
+        }
+    }
+
     fn description(&self) -> &str {
         match self {
-            EffectRow::Native { description, .. } => description,
-            EffectRow::Studio { .. } => "Made in Studio",
+            EffectRow::Native { description, .. } => tr(description),
+            EffectRow::Studio { .. } => tr("Made in Studio"),
         }
     }
 
@@ -482,8 +497,29 @@ impl WaveApp {
 
     fn tray_menu(&self) -> TrayMenu {
         TrayMenu {
-            running: self.panel_running(),
+            running: self.panel_running_label(),
         }
+    }
+
+    fn panel_running_label(&self) -> Option<String> {
+        self.running
+            .as_ref()
+            .map(|r| {
+                if r.key.starts_with("native:") {
+                    tr(&r.title).to_owned()
+                } else {
+                    r.title.clone()
+                }
+            })
+            .or_else(|| {
+                self.pending.as_ref().map(|name| {
+                    if matches!(&self.active_cmd, Some(ActiveCommand::Native(..))) {
+                        tr(name).to_owned()
+                    } else {
+                        name.clone()
+                    }
+                })
+            })
     }
 
     fn panel_running(&self) -> Option<String> {
@@ -496,7 +532,7 @@ impl WaveApp {
     fn resume_title(&self) -> Option<String> {
         match &self.last_played {
             Some(SavedEffect::Native { key, .. }) => {
-                native_kind_for_key(key).map(|k| k.title().to_string())
+                native_kind_for_key(key).map(|k| tr(k.title()).to_string())
             }
             Some(SavedEffect::Studio { name }) => self.studio_effect(name).map(|e| e.name),
             None => None,
@@ -536,6 +572,7 @@ impl WaveApp {
     pub(crate) fn panel_state(&self) -> PanelState {
         PanelState {
             running: self.panel_running(),
+            running_label: self.panel_running_label(),
             resume: self.resume_title(),
             favorites: self.favorite_entries(),
             fps: self.fps_cap,
@@ -881,6 +918,7 @@ impl WaveApp {
                 .timer(Duration::from_secs(2))
                 .await;
             let alive = this.update(cx, |app, cx| {
+                let was_korean = crate::i18n::is_korean();
                 if look::reload() {
                     let light = look::get(|l| Some(l.is_light())).unwrap_or(false);
                     let glass = look::get(|l| Some(l.material == "glass")).unwrap_or(false);
@@ -889,6 +927,14 @@ impl WaveApp {
                     app.hyperglass.set_light(light);
                     app.hyperglass.set_enabled(glass);
                     app.hyperglass.refresh();
+                    cx.notify();
+                }
+                if was_korean != crate::i18n::is_korean() {
+                    let menu = app.tray_menu();
+                    if let Some(tray) = &app.tray {
+                        tray.set_menu(menu.clone());
+                    }
+                    app.last_menu = menu;
                     cx.notify();
                 }
             });
@@ -1036,7 +1082,9 @@ impl WaveApp {
                 if self.filter == Filter::Favorites && !self.state.is_favorite(r.key()) {
                     continue;
                 }
-                if matches(r.title(), r.publisher(), r.key()) {
+                if matches(r.title(), r.publisher(), r.key())
+                    || matches(r.display_title(), r.display_publisher(), r.key())
+                {
                     rows.push(r);
                 }
             }
@@ -1050,7 +1098,7 @@ impl WaveApp {
                 if self.filter == Filter::Favorites && !self.state.is_favorite(&key) {
                     continue;
                 }
-                if matches(&effect.name, "You", &key) {
+                if matches(&effect.name, "You", &key) || matches(&effect.name, tr("You"), &key) {
                     let name = effect.name.clone();
                     rows.push(EffectRow::Studio { key, name });
                 }
@@ -1244,7 +1292,7 @@ impl WaveApp {
         let devices = self.descriptors();
         let zones = guess_zones(&items(&self.layout_cfg, &devices));
         let config = arrange(&self.layout_cfg, &devices, &zones);
-        self.save_arranged("Auto", config, cx);
+        self.save_arranged(tr("Auto"), config, cx);
     }
 
     /// Lights the item being asked about.
@@ -1296,7 +1344,7 @@ impl WaveApp {
         let drags = std::mem::take(&mut guide.drags);
         self.cancel_guide();
         let config = place(&self.layout_cfg, &self.descriptors(), &drags);
-        self.save_arranged("Guided", config, cx);
+        self.save_arranged(tr("Guided"), config, cx);
     }
 
     fn guide_back(&mut self, cx: &mut Context<Self>) {
@@ -1402,13 +1450,13 @@ impl WaveApp {
             let Some(item) = guide.items.get(at) else {
                 return panel;
             };
-            let progress = format!("Lit now ({} of {})", at + 1, guide.items.len());
+            let progress = localized_format!("Lit now ({} of {})", "현재 점등 중 ({} / {})", at + 1, guide.items.len());
             let how = if item.kind == ItemKind::Ring {
-                "On the canvas, drag from its centre out to its edge."
+                tr("On the canvas, drag from its centre out to its edge.")
             } else if item.slots.len() < 2 {
-                "On the canvas, drag across where it is."
+                tr("On the canvas, drag across where it is.")
             } else {
-                "On the canvas, drag from the green end to the other end."
+                tr("On the canvas, drag from the green end to the other end.")
             };
             return panel
                 .child(div().text_size(ts(11.5)).text_color(text_lo()).child(progress))
@@ -1420,13 +1468,13 @@ impl WaveApp {
                         .flex_row()
                         .gap(px(4.))
                         .mt(px(4.))
-                        .child(button("gz-back", "Back").on_click(cx.listener(
+                        .child(button("gz-back", tr("Back")).on_click(cx.listener(
                             |this, _: &gpui::ClickEvent, _w, cx| this.guide_back(cx),
                         )))
-                        .child(button("gz-skip", "Skip").on_click(cx.listener(
+                        .child(button("gz-skip", tr("Skip")).on_click(cx.listener(
                             |this, _: &gpui::ClickEvent, _w, cx| this.answer_guide(None, cx),
                         )))
-                        .child(button("gz-cancel", "Cancel").on_click(cx.listener(
+                        .child(button("gz-cancel", tr("Cancel")).on_click(cx.listener(
                             |this, _: &gpui::ClickEvent, _w, cx| {
                                 this.cancel_guide();
                                 cx.notify();
@@ -1441,10 +1489,10 @@ impl WaveApp {
                     .flex()
                     .flex_row()
                     .gap(px(4.))
-                    .child(button("layout-auto", "Auto arrange").on_click(cx.listener(
+                    .child(button("layout-auto", tr("Auto arrange")).on_click(cx.listener(
                         |this, _: &gpui::ClickEvent, _w, cx| this.auto_arrange(cx),
                     )))
-                    .child(button("layout-guide", "Guided setup").on_click(cx.listener(
+                    .child(button("layout-guide", tr("Guided setup")).on_click(cx.listener(
                         |this, _: &gpui::ClickEvent, _w, cx| this.start_guide(cx),
                     ))),
             )
@@ -1457,14 +1505,14 @@ impl WaveApp {
                     .child(
                         button(
                             "layout-photo",
-                            if has_photo { "Change photo" } else { "Add PC photo" },
+                            if has_photo { tr("Change photo") } else { tr("Add PC photo") },
                         )
                         .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                             this.choose_photo(cx)
                         })),
                     )
                     .when(has_photo, |row| {
-                        row.child(button("layout-photo-off", "Remove photo").on_click(
+                        row.child(button("layout-photo-off", tr("Remove photo")).on_click(
                             cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                                 this.set_photo(None);
                                 cx.notify();
@@ -1491,9 +1539,9 @@ impl WaveApp {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cta_text())
                     .child(if self.layout_dirty {
-                        "Save & apply"
+                        tr("Save & apply")
                     } else {
-                        "Saved"
+                        tr("Saved")
                     }),
             )
     }
@@ -1686,7 +1734,7 @@ impl WaveApp {
                     })
                     .truncate()
                     .child(if self.query.is_empty() {
-                        SharedString::from("Search effects, publisher or ID")
+                        SharedString::from(tr("Search effects, publisher or ID"))
                     } else {
                         SharedString::from(format!("{}|", self.query))
                     }),
@@ -1782,7 +1830,7 @@ impl WaveApp {
                             .text_size(ts(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
-                            .child(if is_light() { "Glass" } else { "Dark" }),
+                            .child(if is_light() { tr("Glass") } else { tr("Dark") }),
                     )
                     .child(
                         div()
@@ -1909,7 +1957,7 @@ impl WaveApp {
         let i_fx = nav_row(
             NavPage::Effects,
             "nav-effects",
-            "Effects",
+            tr("Effects"),
             icon_grid(if self.page == NavPage::Effects {
                 text_hi()
             } else {
@@ -1920,7 +1968,7 @@ impl WaveApp {
         let i_studio = nav_row(
             NavPage::Studio,
             "nav-studio",
-            "Studio",
+            tr("Studio"),
             icon_pulse(if self.page == NavPage::Studio {
                 text_hi()
             } else {
@@ -1931,7 +1979,7 @@ impl WaveApp {
         let i_layout = nav_row(
             NavPage::Layout,
             "nav-layout",
-            "Layout",
+            tr("Layout"),
             icon_layout(if self.page == NavPage::Layout {
                 text_hi()
             } else {
@@ -1942,7 +1990,7 @@ impl WaveApp {
         let i_perf = nav_row(
             NavPage::Performance,
             "nav-perf",
-            "Performance",
+            tr("Performance"),
             icon_pulse(if self.page == NavPage::Performance {
                 text_hi()
             } else {
@@ -1953,7 +2001,7 @@ impl WaveApp {
         let i_dev = nav_row(
             NavPage::Devices,
             "nav-devices",
-            "Devices",
+            tr("Devices"),
             icon_chip(if self.page == NavPage::Devices {
                 text_hi()
             } else {
@@ -1964,7 +2012,7 @@ impl WaveApp {
         let i_settings = nav_row(
             NavPage::Settings,
             "nav-settings",
-            "Settings",
+            tr("Settings"),
             icon_settings(if self.page == NavPage::Settings {
                 text_hi()
             } else {
@@ -2058,7 +2106,7 @@ impl WaveApp {
                     .mb(px(6.))
                     .text_size(ts(11.5))
                     .text_color(text_lo())
-                    .child("Quick solid"),
+                    .child(tr("Quick solid")),
             )
             .child(
                 div()
@@ -2079,7 +2127,7 @@ impl WaveApp {
                     .justify_between()
                     .text_size(ts(11.5))
                     .text_color(text_lo())
-                    .child("Frame cap")
+                    .child(tr("Frame cap"))
                     .child(div().text_color(text_dim()).child("Hz")),
             )
             .child(
@@ -2141,7 +2189,7 @@ impl WaveApp {
                     }))
                     .text_size(ts(12.5))
                     .text_color(if active { text_hi() } else { text_lo() })
-                    .child(f.label())
+                    .child(tr(f.label()))
                     .into_any_element(),
             );
         }
@@ -2152,11 +2200,20 @@ impl WaveApp {
         // What is playing, and the colours the LEDs are showing right now.
         let is_live = self.running.is_some();
         let title = if let Some(r) = &self.running {
-            r.title.clone()
+            if r.key.starts_with("native:") {
+                tr(&r.title).to_owned()
+            } else {
+                r.title.clone()
+            }
         } else if let Some(p) = &self.pending {
-            format!("Starting {p}...")
+            let p = if matches!(&self.active_cmd, Some(ActiveCommand::Native(..))) {
+                tr(p)
+            } else {
+                p.as_str()
+            };
+            localized_format!("Starting {p}...", "{p} 시작 중…")
         } else {
-            "Nothing playing".to_string()
+            tr("Nothing playing").to_string()
         };
         let now_playing = div()
             .flex_none()
@@ -2191,8 +2248,8 @@ impl WaveApp {
                                     .child(title),
                             ),
                     )
-                    .child(div().text_size(ts(11.5)).text_color(text_lo()).child(format!(
-                        "{} devices · {} LEDs",
+                    .child(div().text_size(ts(11.5)).text_color(text_lo()).child(localized_format!(
+                        "{} devices · {} LEDs", "장치 {}개 · LED {}개",
                         self.devices.len(),
                         self.total_leds()
                     ))),
@@ -2305,12 +2362,12 @@ impl WaveApp {
                                         text_mid()
                                     })
                                     .truncate()
-                                    .child(row.title().to_string()),
+                                    .child(row.display_title().to_string()),
                             )
                             .when(row.origin_label() == "Native", |el| {
-                                el.child(inline_tag("Native", lavender()))
+                                el.child(inline_tag(tr("Native"), lavender()))
                             })
-                            .when(is_running, |el| el.child(inline_tag("Running", accent()))),
+                            .when(is_running, |el| el.child(inline_tag(tr("Running"), accent()))),
                     )
                     .child(preview_strip(
                         self.previews.get(row.key(), self.hover_tick(row.key())),
@@ -2328,7 +2385,7 @@ impl WaveApp {
                             .flex_none()
                             .text_size(ts(12.5))
                             .text_color(text_lo())
-                            .child(row.origin_label()),
+                            .child(tr(row.origin_label())),
                     )
                     .child(
                         div()
@@ -2337,7 +2394,7 @@ impl WaveApp {
                             .text_size(ts(12.5))
                             .text_color(text_lo())
                             .truncate()
-                            .child(row.publisher().to_string()),
+                            .child(row.display_publisher().to_string()),
                     )
                     .into_any_element(),
             );
@@ -2352,7 +2409,7 @@ impl WaveApp {
                     .justify_center()
                     .text_size(ts(12.))
                     .text_color(text_lo())
-                    .child("No matching effects")
+                    .child(tr("No matching effects"))
                     .into_any_element(),
             );
         }
@@ -2382,7 +2439,7 @@ impl WaveApp {
                             .max_w(px(NAME_W))
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child(format!("{} effects", rows.len())),
+                            .child(localized_format!("{} effects", "효과 {}개", rows.len())),
                     )
                     .child(
                         div()
@@ -2390,7 +2447,7 @@ impl WaveApp {
                             .flex_none()
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child("Preview"),
+                            .child(tr("Preview")),
                     )
                     .child(div().flex_1())
                     .child(
@@ -2399,7 +2456,7 @@ impl WaveApp {
                             .flex_none()
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child("Source"),
+                            .child(tr("Source")),
                     )
                     .child(
                         div()
@@ -2407,7 +2464,7 @@ impl WaveApp {
                             .flex_none()
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child("Publisher"),
+                            .child(tr("Publisher")),
                     )
             )
             .child(
@@ -2448,7 +2505,7 @@ impl WaveApp {
                             .text_size(ts(18.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
-                            .child("Effects"),
+                            .child(tr("Effects")),
                     )
                     .child(
                         div()
@@ -2481,7 +2538,7 @@ impl WaveApp {
                                     } else {
                                         text_lo()
                                     })
-                                    .child("Inspector"),
+                                    .child(tr("Inspector")),
                             ),
                     ),
             )
@@ -2519,7 +2576,7 @@ impl WaveApp {
                 .justify_center()
                 .text_size(ts(12.))
                 .text_color(text_lo())
-                .child("Select an effect")
+                .child(tr("Select an effect"))
                 .into_any_element();
         };
 
@@ -2577,7 +2634,7 @@ impl WaveApp {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_hi())
                                     .truncate()
-                                    .child(row.title().to_string()),
+                                    .child(row.display_title().to_string()),
                             )
                             .child(
                                 div()
@@ -2648,7 +2705,7 @@ impl WaveApp {
                                 div()
                                     .text_size(ts(11.))
                                     .text_color(text_lo())
-                                    .child("Frame rate"),
+                                    .child(tr("Frame rate")),
                             )
                             .child(
                                 div()
@@ -2684,7 +2741,7 @@ impl WaveApp {
                                 div()
                                     .text_size(ts(11.))
                                     .text_color(text_lo())
-                                    .child("Effect time"),
+                                    .child(tr("Effect time")),
                             )
                             .child(
                                 div()
@@ -2719,17 +2776,17 @@ impl WaveApp {
                             .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
-                            .child("Details"),
+                            .child(tr("Details")),
                     )
-                    .child(kv("Source", row.origin_label().to_string()))
-                    .child(kv("Publisher", row.publisher().to_string()))
+                    .child(kv(tr("Source"), tr(row.origin_label()).to_string()))
+                    .child(kv(tr("Publisher"), row.display_publisher().to_string()))
                     .child(kv("ID", row.key().to_string()))
                     .child(kv(
-                        "Status",
-                        if is_running { "Running" } else { "Ready" }.to_string(),
+                        tr("Status"),
+                        if is_running { tr("Running") } else { tr("Ready") }.to_string(),
                     ))
-                    .child(kv("Target FPS", format!("{} Hz", self.fps_cap)))
-                    .child(kv("LED slots", format!("{}", self.total_leds())))
+                    .child(kv(tr("Target FPS"), format!("{} Hz", self.fps_cap)))
+                    .child(kv(tr("LED slots"), format!("{}", self.total_leds())))
             )
             .child(
                 div()
@@ -2741,7 +2798,7 @@ impl WaveApp {
                             .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
-                            .child("Description"),
+                            .child(tr("Description")),
                     )
                     .child(
                         div()
@@ -2761,7 +2818,7 @@ impl WaveApp {
                             .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_mid())
-                            .child("Buffer preview"),
+                            .child(tr("Buffer preview")),
                     )
                     .child(
                         div()
@@ -2802,9 +2859,9 @@ impl WaveApp {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cta_text())
                     .child(if is_running {
-                        "Stop effect"
+                        tr("Stop effect")
                     } else {
-                        "Run effect"
+                        tr("Run effect")
                     }),
             )
             .into_any_element()
@@ -3492,7 +3549,7 @@ impl WaveApp {
         );
         let pr_v = prop_stepper(
             "rot",
-            "Rot",
+            tr("Rot"),
             sel_comp
                 .as_ref()
                 .map(|c| format!("{:.0}°", c.rotation))
@@ -3504,7 +3561,7 @@ impl WaveApp {
         );
         let pb_v = prop_stepper(
             "dbri",
-            "Bri",
+            tr("Bri"),
             sel_comp
                 .as_ref()
                 .map(|c| format!("{}%", c.brightness))
@@ -3516,7 +3573,7 @@ impl WaveApp {
         );
         let leds_v = prop_stepper(
             "leds",
-            "LEDs",
+            tr("LEDs"),
             sel_comp
                 .as_ref()
                 .map(|c| format!("{}", c.leds))
@@ -3528,7 +3585,7 @@ impl WaveApp {
         );
         let gl_bri = prop_stepper(
             "lbri",
-            "Layout Bri",
+            tr("Layout Bri"),
             format!("{}%", self.layout_cfg.brightness),
             true,
             6,
@@ -3538,22 +3595,22 @@ impl WaveApp {
 
         let btn_fh = quick_btn(
             "q-fh",
-            "Flip H",
+            tr("Flip H"),
             sel_comp.as_ref().map(|c| c.flip_x).unwrap_or(false),
             0,
             cx,
         );
         let btn_fv = quick_btn(
             "q-fv",
-            "Flip V",
+            tr("Flip V"),
             sel_comp.as_ref().map(|c| c.flip_y).unwrap_or(false),
             1,
             cx,
         );
-        let btn_r90 = quick_btn("q-r90", "Rot 90°", false, 2, cx);
+        let btn_r90 = quick_btn("q-r90", tr("Rot 90°"), false, 2, cx);
         let btn_rev = quick_btn(
             "q-rev",
-            "Reverse",
+            tr("Reverse"),
             sel_comp.as_ref().map(|c| c.reverse).unwrap_or(false),
             3,
             cx,
@@ -3562,8 +3619,8 @@ impl WaveApp {
             "q-shp",
             sel_comp
                 .as_ref()
-                .map(|c| c.shape.label())
-                .unwrap_or("Shape"),
+                .map(|c| tr(c.shape.label()))
+                .unwrap_or(tr("Shape")),
             false,
             4,
             cx,
@@ -3593,7 +3650,7 @@ impl WaveApp {
             }))
             .text_size(ts(11.5))
             .text_color(text_mid())
-            .child("Center");
+            .child(tr("Center"));
 
         let btn_dup = div()
             .id("q-dup")
@@ -3629,7 +3686,7 @@ impl WaveApp {
             }))
             .text_size(ts(11.5))
             .text_color(text_mid())
-            .child("Duplicate");
+            .child(tr("Duplicate"));
 
         let bottom_bar = div()
             .flex_none()
@@ -3663,11 +3720,11 @@ impl WaveApp {
                                         sel_comp
                                             .as_ref()
                                             .map(|c| c.name.clone())
-                                            .unwrap_or_else(|| "No Component Selected".into()),
+                                            .unwrap_or_else(|| tr("No Component Selected").into()),
                                     ),
                             )
                             .when_some(sel_comp.as_ref(), |el, c| {
-                                el.child(inline_tag(format!("{} LEDs", c.leds), text_mid()))
+                                el.child(inline_tag(localized_format!("{} LEDs", "LED {}개", c.leds), text_mid()))
                             }),
                     )
                     .child(
@@ -3727,7 +3784,7 @@ impl WaveApp {
                     }))
                     .text_size(ts(11.5))
                     .text_color(if active { text_hi() } else { text_lo() })
-                    .child(name.clone())
+                    .child(if name == "Default" { tr("Default").to_owned() } else { name.clone() })
                     .into_any_element(),
             );
         }
@@ -3746,7 +3803,7 @@ impl WaveApp {
                         .text_size(ts(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(text_hi())
-                        .child(ch.device_name.clone())
+                        .child(crate::i18n::controller_label(&ch.device_name, ch.device_key.starts_with("added:")))
                         .into_any_element(),
                 );
             }
@@ -3779,9 +3836,9 @@ impl WaveApp {
                                     text_lo()
                                 },
                             )
-                            .child(format!(
-                                "{} · {}/{} LEDs",
-                                ch.channel_name,
+                            .child(localized_format!(
+                                "{} · {}/{} LEDs", "{} · LED {}/{}개",
+                                crate::i18n::channel_label(&ch.channel_name),
                                 self.layout_cfg
                                     .components
                                     .get(&ch.config_key)
@@ -3806,7 +3863,7 @@ impl WaveApp {
                             }))
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child("+ Add"),
+                            .child(tr("+ Add")),
                     )
                     .into_any_element(),
             );
@@ -3866,13 +3923,13 @@ impl WaveApp {
                                             .child(comp.name.clone()),
                                     )
                                     .child(div().text_size(ts(11.)).text_color(text_lo()).child(
-                                        format!(
-                                            "{} LEDs · {}",
+                                        localized_format!(
+                                            "{} LEDs · {}", "LED {}개 · {}",
                                             comp.leds,
                                             if comp.coords.is_empty() {
-                                                comp.shape.label()
+                                                tr(comp.shape.label())
                                             } else {
-                                                "Mapped"
+                                                tr("Mapped")
                                             }
                                         ),
                                     )),
@@ -3943,7 +4000,10 @@ impl WaveApp {
                                         .text_size(ts(12.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_hi())
-                                        .child(format!("Add to {ch_pick_name}")),
+                                        .child({
+                                            let ch_pick_name = crate::i18n::channel_label(&ch_pick_name);
+                                            localized_format!("Add to {ch_pick_name}", "{ch_pick_name}에 추가")
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -3998,7 +4058,7 @@ impl WaveApp {
                                         })
                                         .truncate()
                                         .child(if self.picker_query.is_empty() {
-                                            SharedString::from("Search fans, strips, brands...")
+                                            SharedString::from(tr("Search fans, strips, brands..."))
                                         } else {
                                             SharedString::from(format!("{}|", self.picker_query))
                                         }),
@@ -4032,7 +4092,7 @@ impl WaveApp {
                                     let new_id = format!("strip-{new_idx}");
                                     list.push(ComponentPlacement {
                                         id: new_id.clone(),
-                                        name: format!("Custom Strip {new_idx}"),
+                                        name: localized_format!("Custom Strip {new_idx}", "사용자 지정 스트립 {new_idx}"),
                                         leds: rem,
                                         x: 24.0 + (new_idx as f32 * 8.0) % 120.0,
                                         y: 24.0 + (new_idx as f32 * 10.0) % 100.0,
@@ -4054,7 +4114,7 @@ impl WaveApp {
                                 }))
                                 .text_size(ts(11.5))
                                 .text_color(text_mid())
-                                .child("+ Custom strip"),
+                                .child(tr("+ Custom strip")),
                         ),
                 )
                 .child(
@@ -4096,7 +4156,7 @@ impl WaveApp {
                                         .text_size(ts(12.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_hi())
-                                        .child("Layouts"),
+                                        .child(tr("Layouts")),
                                 )
                                 .child(
                                     div()
@@ -4118,8 +4178,10 @@ impl WaveApp {
                                                 .hover(|s| s.bg(row_hover()))
                                                 .on_click(cx.listener(
                                                     |this, _: &gpui::ClickEvent, _w, cx| {
-                                                        let n = this.layout_store.presets.len() + 1;
-                                                        let name = format!("Preset {n}");
+                                                        let name = crate::i18n::next_preset_name(
+                                                            this.layout_store.presets.len() + 1,
+                                                            |name| this.layout_store.presets.contains_key(name),
+                                                        );
                                                         this.layout_store.presets.insert(
                                                             name.clone(),
                                                             this.layout_cfg.clone(),
@@ -4136,7 +4198,7 @@ impl WaveApp {
                                                 ))
                                                 .text_size(ts(11.))
                                                 .text_color(text_mid())
-                                                .child("+ New"),
+                                                .child(tr("+ New")),
                                         )
                                         .when(self.layout_store.presets.len() > 1, |el| {
                                             el.child(
@@ -4181,7 +4243,7 @@ impl WaveApp {
                                                     ))
                                                     .text_size(ts(11.))
                                                     .text_color(coral())
-                                                    .child("Del"),
+                                                    .child(tr("Del")),
                                             )
                                         }),
                                 ),
@@ -4245,10 +4307,10 @@ impl WaveApp {
                                             .text_size(ts(16.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_hi())
-                                            .child("Layout"),
+                                            .child(tr("Layout")),
                                     )
                                     .when(self.layout_dirty, |el| {
-                                        el.child(inline_tag("Unsaved", amber()))
+                                        el.child(inline_tag(tr("Unsaved"), amber()))
                                     }),
                             )
                             .child(
@@ -4256,9 +4318,9 @@ impl WaveApp {
                                     .text_size(ts(12.))
                                     .text_color(text_lo())
                                     .child(if is_live {
-                                        "Live preview · drag · arrows nudge"
+                                        tr("Live preview · drag · arrows nudge")
                                     } else {
-                                        "Run an effect for live preview · drag · arrows nudge"
+                                        tr("Run an effect for live preview · drag · arrows nudge")
                                     })
                             )
                             .child(
@@ -4296,9 +4358,9 @@ impl WaveApp {
                                         text_lo()
                                     })
                                     .child(if self.state.snap_grid == 0 {
-                                        "Snap: Off".to_string()
+                                        tr("Snap: Off").to_string()
                                     } else {
-                                        format!("Snap: {}px", self.state.snap_grid)
+                                        localized_format!("Snap: {}px", "격자 맞춤: {}px", self.state.snap_grid)
                                     }),
                             ),
                     )
@@ -4363,15 +4425,15 @@ impl WaveApp {
         let cpu_title = if measured {
             format!("Wave CPU · {:.1}%", self.usage.cpu_percent)
         } else {
-            "Wave CPU · measuring…".to_string()
+            tr("Wave CPU · measuring…").to_string()
         };
         let memory_title = if measured {
-            format!(
-                "Wave memory · {:.0} MB (effect browser {:.0} MB)",
+            localized_format!(
+                "Wave memory · {:.0} MB (effect browser {:.0} MB)", "Wave 메모리 · {:.0} MB (효과 탐색기 {:.0} MB)",
                 self.usage.memory_mb, self.usage.browser_mb
             )
         } else {
-            "Wave memory · measuring…".to_string()
+            tr("Wave memory · measuring…").to_string()
         };
 
         // Left thumbnail selector list (matching Argus Performance sidebar)
@@ -4417,7 +4479,7 @@ impl WaveApp {
                                 .text_size(ts(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(text_hi())
-                                .child("Engine"),
+                                .child(tr("Engine")),
                         )
                         .child(
                             div()
@@ -4430,7 +4492,7 @@ impl WaveApp {
                                         self.stats.fps, self.stats.sample_ms
                                     )
                                 } else {
-                                    "Idle".to_string()
+                                    tr("Idle").to_string()
                                 }),
                         ),
                 )
@@ -4505,14 +4567,14 @@ impl WaveApp {
                                     .text_size(ts(12.))
                                     .text_color(if sel { text_hi() } else { text_mid() })
                                     .truncate()
-                                    .child(d.name.clone()),
+                                    .child(crate::i18n::controller_label(&d.name, d.key.starts_with("added:"))),
                             )
                             .child(
                                 div()
                                     .text_size(ts(11.5))
                                     .text_color(text_lo())
                                     .truncate()
-                                    .child(format!("{} LEDs", d.leds)),
+                                    .child(localized_format!("{} LEDs", "LED {}개", d.leds)),
                             ),
                     )
                     .child(
@@ -4536,17 +4598,17 @@ impl WaveApp {
 
         let (header_title, header_sub) = if self.perf_target == 0 {
             (
-                "Engine".to_string(),
-                format!(
-                    "{} devices · {} LED slots",
+                tr("Engine").to_string(),
+                localized_format!(
+                    "{} devices · {} LED slots", "장치 {}개 · LED 슬롯 {}개",
                     self.devices.len(),
                     self.total_leds()
                 ),
             )
         } else if let Some(d) = self.devices.get(self.perf_target - 1) {
-            (d.name.clone(), d.source.clone())
+            (crate::i18n::controller_label(&d.name, d.key.starts_with("added:")), tr(&d.source).to_owned())
         } else {
-            ("Engine".to_string(), String::new())
+            (tr("Engine").to_string(), String::new())
         };
 
         let kv_row = |k: &'static str, v: String| {
@@ -4592,7 +4654,7 @@ impl WaveApp {
                             .text_size(ts(15.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
-                            .child("Performance"),
+                            .child(tr("Performance")),
                     )
                     .children(thumbs),
             )
@@ -4682,18 +4744,24 @@ impl WaveApp {
                                     .text_size(ts(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_mid())
-                                    .child("Runtime details"),
+                                    .child(tr("Runtime details")),
                             )
                             .child(kv_row(
-                                "Active effect",
+                                tr("Active effect"),
                                 self.running
                                     .as_ref()
-                                    .map(|r| r.title.clone())
-                                    .unwrap_or_else(|| "None".to_string()),
+                                    .map(|r| {
+                                        if r.key.starts_with("native:") {
+                                            tr(&r.title).to_owned()
+                                        } else {
+                                            r.title.clone()
+                                        }
+                                    })
+                                    .unwrap_or_else(|| tr("None").to_string()),
                             ))
-                            .child(kv_row("Target frame cap", format!("{} Hz", self.fps_cap)))
-                            .child(kv_row("Layout canvas", "320 × 200 px".to_string()))
-                            .child(kv_row("Total LED slots", format!("{}", self.total_leds()))),
+                            .child(kv_row(tr("Target frame cap"), format!("{} Hz", self.fps_cap)))
+                            .child(kv_row(tr("Layout canvas"), "320 × 200 px".to_string()))
+                            .child(kv_row(tr("Total LED slots"), format!("{}", self.total_leds()))),
                     )
                     // Flat section 2: Large gridded real vector charts!
                     .child(
@@ -4718,13 +4786,13 @@ impl WaveApp {
                                             .text_size(ts(12.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_mid())
-                                            .child("Frame pacing & latency charts"),
+                                            .child(tr("Frame pacing & latency charts")),
                                     )
                                     .child(
                                         div()
                                             .text_size(ts(12.))
                                             .text_color(text_lo())
-                                            .child("Last 60 samples"),
+                                            .child(tr("Last 60 samples")),
                                     ),
                             )
                             .child(
@@ -4733,7 +4801,7 @@ impl WaveApp {
                                     .flex_row()
                                     .gap(px(14.))
                                     .child(self.big_chart_box(
-                                        "Frame rate",
+                                        tr("Frame rate"),
                                         format!("{} fps", self.fps_cap),
                                         area_chart(
                                             fps_vals,
@@ -4744,7 +4812,7 @@ impl WaveApp {
                                         ),
                                     ))
                                     .child(self.big_chart_box(
-                                        "Effect render + sample",
+                                        tr("Effect render + sample"),
                                         format!("{:.1} ms", max_sample),
                                         area_chart(
                                             sample_vals,
@@ -4774,7 +4842,7 @@ impl WaveApp {
                                     .text_size(ts(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_mid())
-                                    .child("Buffer output"),
+                                    .child(tr("Buffer output")),
                             )
                             .child(
                                 div()
@@ -4828,7 +4896,7 @@ impl WaveApp {
                     .justify_between()
                     .text_size(ts(11.))
                     .text_color(text_dim())
-                    .child("60 samples")
+                    .child(tr("60 samples"))
                     .child("0"),
             )
             .into_any_element()
@@ -4900,8 +4968,8 @@ impl WaveApp {
             && !self.openrgb_status.is_empty()
             && !self.openrgb_status.starts_with("Connected")
             && !self.openrgb_status.starts_with("Starting");
-        let note = "Lights devices your installed OpenRGB finds. Wave runs it in the \
-                    background; some devices need it run as administrator";
+        let note = tr("Lights devices your installed OpenRGB finds. Wave runs it in the \
+                    background; some devices need it run as administrator");
         div()
             .w_full()
             .py(px(10.))
@@ -4922,26 +4990,26 @@ impl WaveApp {
                             .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
-                            .child("Use OpenRGB for more devices"),
+                            .child(tr("Use OpenRGB for more devices")),
                     )
                     .child(div().text_size(ts(12.)).text_color(text_lo()).child(note))
                     .children((on && !self.openrgb_status.is_empty()).then(|| {
                         div()
                             .text_size(ts(12.))
                             .text_color(cyan())
-                            .child(self.openrgb_status.clone())
+                            .child(crate::i18n::diagnostic(&self.openrgb_status))
                     })),
             )
             .children(stuck.then(|| {
-                button("openrgb-get", "Get OpenRGB", false)
+                button("openrgb-get", tr("Get OpenRGB"), false)
                     .on_click(|_, _, cx| cx.open_url("https://openrgb.org"))
             }))
             .children(stuck.then(|| {
-                button("openrgb-exe", "Choose OpenRGB.exe", false)
+                button("openrgb-exe", tr("Choose OpenRGB.exe"), false)
                     .on_click(cx.listener(|this, _, _w, cx| this.pick_openrgb(cx)))
             }))
             .child(
-                button("set-openrgb", if on { "On" } else { "Off" }, on).on_click(
+                button("set-openrgb", if on { tr("On") } else { tr("Off") }, on).on_click(
                     cx.listener(move |this, _, _w, cx| this.set_openrgb(!on, cx)),
                 ),
             )
@@ -4972,13 +5040,13 @@ impl WaveApp {
                             .text_size(ts(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
-                            .child("See-through window"),
+                            .child(tr("See-through window")),
                     )
                     .child(
                         div()
                             .text_size(ts(12.))
                             .text_color(text_lo())
-                            .child("Left is solid and easiest to read; right shows your desktop"),
+                            .child(tr("Left is solid and easiest to read; right shows your desktop")),
                     ),
             )
             .child(
@@ -5124,7 +5192,7 @@ impl WaveApp {
                         }))
                         .text_size(ts(12.))
                         .text_color(if on { cyan() } else { text_lo() })
-                        .child(if on { "On" } else { "Off" }),
+                        .child(if on { tr("On") } else { tr("Off") }),
                 )
                 .into_any_element()
         };
@@ -5195,45 +5263,45 @@ impl WaveApp {
                     } else {
                         text_lo()
                     })
-                    .child(if self.state.hyperglass { "On" } else { "Off" }),
+                    .child(if self.state.hyperglass { tr("On") } else { tr("Off") }),
             )
             .into_any_element();
         let row_theme = toggle_row(
             "set-theme-light",
-            "Light Liquid Glass theme",
-            "Airy frosted light palette (switch off for Dark Graphite)",
+            tr("Light Liquid Glass theme"),
+            tr("Airy frosted light palette (switch off for Dark Graphite)"),
             is_light(),
             3,
             cx,
         );
         let row_auto = toggle_row(
             "set-autostart",
-            "Start with Windows",
-            "Start hidden at sign-in, without administrator rights",
+            tr("Start with Windows"),
+            tr("Start hidden at sign-in, without administrator rights"),
             self.autostart,
             0,
             cx,
         );
         let row_resume = toggle_row(
             "set-resume",
-            "Auto-resume last effect",
-            "Automatically restart your last running effect when Wave opens",
+            tr("Auto-resume last effect"),
+            tr("Automatically restart your last running effect when Wave opens"),
             self.state.auto_resume,
             1,
             cx,
         );
         let row_gamma = toggle_row(
             "set-gamma",
-            "Gamma 2.2 correction",
-            "Perceptual lookup-table correction for richer WS2812 colors (zero float overhead)",
+            tr("Gamma 2.2 correction"),
+            tr("Perceptual lookup-table correction for richer WS2812 colors (zero float overhead)"),
             self.state.gamma_correction,
             2,
             cx,
         );
         let row_low_cpu = toggle_row(
             "set-low-cpu",
-            "Low CPU mode",
-            "Updates RAM and graphics card lighting half as often; fast effects look less smooth",
+            tr("Low CPU mode"),
+            tr("Updates RAM and graphics card lighting half as often; fast effects look less smooth"),
             self.state.low_cpu,
             5,
             cx,
@@ -5241,17 +5309,17 @@ impl WaveApp {
 
         let row_christmas = toggle_row(
             "set-christmas",
-            "Christmas theme",
-            "Frosty ice blue, fairy lights and falling snow; uses a little more CPU while Wave is open",
+            tr("Christmas theme"),
+            tr("Frosty ice blue, fairy lights and falling snow; uses a little more CPU while Wave is open"),
             self.state.christmas,
             6,
             cx,
         );
 
         let conflicts_txt = if self.conflicts.is_empty() {
-            "No conflicting RGB apps detected".to_string()
+            tr("No conflicting RGB apps detected").to_string()
         } else {
-            format!("Detected: {}", self.conflicts.join(", "))
+            localized_format!("Detected: {}", "감지됨: {}", self.conflicts.join(", "))
         };
 
         div()
@@ -5277,7 +5345,7 @@ impl WaveApp {
                             .text_size(ts(18.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(text_hi())
-                            .child("Settings"),
+                            .child(tr("Settings")),
                     )
                     .child(
                         div()
@@ -5340,7 +5408,7 @@ impl WaveApp {
                                             .text_size(ts(12.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_hi())
-                                            .child("Hardware conflict scan"),
+                                            .child(tr("Hardware conflict scan")),
                                     )
                                     .child(
                                         div()
@@ -5372,7 +5440,7 @@ impl WaveApp {
                                     }))
                                     .text_size(ts(12.))
                                     .text_color(text_mid())
-                                    .child("Rescan"),
+                                    .child(tr("Rescan")),
                             ),
                     )
                     .child(
@@ -5392,10 +5460,10 @@ impl WaveApp {
                                     .text_size(ts(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_hi())
-                                    .child("Library & storage"),
+                                    .child(tr("Library & storage")),
                             )
                             .child(div().text_size(ts(12.)).text_color(text_lo()).child(
-                                "Config path: %LOCALAPPDATA%\\WaveOpen\\state.json & layouts.json",
+                                tr("Config path: %LOCALAPPDATA%\\WaveOpen\\state.json & layouts.json"),
                             )),
                     ),
             )
@@ -5417,10 +5485,11 @@ impl WaveApp {
                 .child(
                     div()
                         .text_color(amber())
-                        .child("Paused while another RGB app is open"),
+                        .child(tr("Paused while another RGB app is open")),
                 )
                 .into_any_element()
         } else if let Some(err) = self.error.clone() {
+            let err = crate::i18n::diagnostic(&err);
             div()
                 .id("dismiss-err")
                 .flex()
@@ -5438,7 +5507,7 @@ impl WaveApp {
                         .text_size(ts(11.5))
                         .text_color(coral())
                         .truncate()
-                        .child(format!("{err} (click to dismiss)")),
+                        .child(localized_format!("{err} (click to dismiss)", "{err} (클릭하여 닫기)")),
                 )
                 .into_any_element()
         } else if !self.conflicts.is_empty() {
@@ -5460,8 +5529,8 @@ impl WaveApp {
                         .text_size(ts(11.5))
                         .text_color(amber())
                         .truncate()
-                        .child(format!(
-                            "Conflict: {names} running — quit it to avoid HID/SMBus clashes (click to dismiss)"
+                        .child(localized_format!(
+                            "Conflict: {names} running — quit it to avoid HID/SMBus clashes (click to dismiss)", "충돌: {names} 실행 중. HID/SMBus 충돌을 방지하려면 종료하세요. (클릭하여 닫기)"
                         )),
                 )
                 .into_any_element()
@@ -5474,9 +5543,9 @@ impl WaveApp {
                 .text_size(ts(11.5))
                 .text_color(text_lo())
                 .child(concat!("v", env!("CARGO_PKG_VERSION")))
-                .child(format!("{} devices", self.devices.len()))
-                .child(format!("{} LEDs", self.total_leds()))
-                .child(format!("{} effects", Self::native_rows().len() + self.studio.saved.len()))
+                .child(localized_format!("{} devices", "장치 {}개", self.devices.len()))
+                .child(localized_format!("{} LEDs", "LED {}개", self.total_leds()))
+                .child(localized_format!("{} effects", "효과 {}개", Self::native_rows().len() + self.studio.saved.len()))
                 .into_any_element()
         };
 
@@ -5513,9 +5582,9 @@ impl WaveApp {
                                 text_dim()
                             }))
                             .child(if self.running.is_some() {
-                                format!("Running · {} Hz", self.fps_cap)
+                                localized_format!("Running · {} Hz", "실행 중 · {} Hz", self.fps_cap)
                             } else {
-                                "Idle".to_string()
+                                tr("Idle").to_string()
                             }),
                     ),
             )
@@ -5655,7 +5724,7 @@ fn preview_strip(strip: Option<&Strip>) -> gpui::Div {
             .flex_none()
             .text_size(ts(11.))
             .text_color(text_dim())
-            .child("Not played yet");
+            .child(tr("Not played yet"));
     };
     frame.children(strip.iter().map(|&[r, g, b]| {
         let color = gpui::rgb(u32::from_be_bytes([0, r, g, b]));

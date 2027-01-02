@@ -112,23 +112,23 @@ impl HyperGlassHandle {
         {
             let h = self.hwnd.load(Ordering::Relaxed);
             if h == 0 {
-                return "Waiting for window handle...".to_string();
+                return crate::i18n::tr("Waiting for window handle...").to_string();
             }
             let mode = match rf_glass::capture_mode() {
-                rf_glass::CaptureMode::Session => "WGC Session (screenshot-safe)",
-                rf_glass::CaptureMode::Affinity => "DXGI Affinity (excluded from capture)",
-                _ => "Initializing",
+                rf_glass::CaptureMode::Session => crate::i18n::tr("WGC Session (screenshot-safe)"),
+                rf_glass::CaptureMode::Affinity => crate::i18n::tr("DXGI Affinity (excluded from capture)"),
+                _ => crate::i18n::tr("Initializing"),
             };
             match rf_glass::state(h) {
-                rf_glass::GlassState::Off => "Off".to_string(),
+                rf_glass::GlassState::Off => crate::i18n::tr("Off").to_string(),
                 rf_glass::GlassState::Starting => format!("Starting · {mode}"),
                 rf_glass::GlassState::Running => format!("Running · {mode}"),
-                rf_glass::GlassState::Failed(why) => format!("Failed: {why}"),
+                rf_glass::GlassState::Failed(why) => localized_format!("Failed: {why}", "실패: {why}"),
             }
         }
         #[cfg(not(windows))]
         {
-            "Unsupported on this OS".to_string()
+            crate::i18n::tr("Unsupported on this OS").to_string()
         }
     }
 }

@@ -75,6 +75,8 @@ mod tests {
     fn a_name_cannot_escape_the_folder() {
         assert_eq!(file_name("..\\..\\evil/x"), "fx ______evil_x.json");
         assert_eq!(file_name("Night rain"), "fx Night rain.json");
+        assert_eq!(file_name("내 효과 1"), "fx 내 효과 1.json");
+        assert!(!same_file("내 효과 1", "내 효과 2"));
         assert!(same_file("Night", "night"));
     }
 }

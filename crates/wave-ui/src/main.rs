@@ -1,6 +1,8 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
 mod app;
 mod autostart;
 mod hyperglass;
@@ -64,6 +66,7 @@ fn main() {
         }
     };
 
+    crate::i18n::initialize(std::env::args());
     let start_hidden = std::env::args().any(|a| a == "--hidden");
 
     application().run(move |cx: &mut App| {
